@@ -316,3 +316,5 @@ button.task-title-link, button.task-title-link:hover:not(:disabled) {
   min-height: 36px;
   padding: 4px 10px;
 }
+
+.task-tools-empty .task-tools-header { padding-bottom: 0; border-bottom: 0; }

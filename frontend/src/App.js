@@ -467,6 +467,11 @@ function Workspace({ user, onLogout, tab, onTabChange }) {
   const adminUserId = user.role === 'ADMIN' ? user.id : null;
   const [tasks, setTasks] = useState([]);
   const [allTasks, setAllTasks] = useState([]);
+  const [loadedTasks, setLoadedTasks] = useState(false);
+  const hasTasks = allTasks.length > 0;
+  useEffect(() => {
+    if (loadedTasks && !hasTasks && tab !== 'tasks') onTabChange('tasks', true);
+  }, [loadedTasks, hasTasks, tab, onTabChange]);
   const [tags, setTags] = useState([]);
   const [details, setDetails] = useState(null);
   const [detailSection, setDetailSection] = useState('note');
@@ -521,6 +526,7 @@ function Workspace({ user, onLogout, tab, onTabChange }) {
       const list = filtered || all;
       const matchedIds = matches && new Set(matches.tasks.map(task => task.id));
       setAllTasks(all.tasks);
+      setLoadedTasks(true);
       setTasks(matchedIds ? list.tasks.filter(task => matchedIds.has(task.id)) : list.tasks);
       setTimings({ listLabel, list: list.executionTimeMs, search: matches?.executionTimeMs });
     } catch (err) {
@@ -705,17 +711,17 @@ function Workspace({ user, onLogout, tab, onTabChange }) {
   }
 
   return <main className="workspace stack">
-    <header className="row heading"><strong>Taskflow</strong><span>{user.username} · ID {user.id}</span><button className="secondary" onClick={onLogout}>Выйти</button></header>
-    <nav aria-label="Разделы" className="row">{Object.entries({ tasks: 'Задачи', plan: 'Рекомендуемый порядок', top: 'Высший приоритет', stats: 'Статистика' }).map(([key, title]) =>
-      <button key={key} aria-pressed={tab === key} className={tab === key ? '' : 'secondary'} onClick={() => onTabChange(key)}>{title}</button>)}</nav>
+    <header className="row heading"><strong>Taskflow</strong><span>{user.username}</span><button className="secondary" onClick={onLogout}>Выйти</button></header>
+    {hasTasks && <nav aria-label="Разделы" className="row">{Object.entries({ tasks: 'Задачи', plan: 'Рекомендуемый порядок', top: 'Высший приоритет', stats: 'Статистика' }).map(([key, title]) =>
+      <button key={key} aria-pressed={tab === key} className={tab === key ? '' : 'secondary'} onClick={() => onTabChange(key)}>{title}</button>)}</nav>}
     {error && !details && <p role="alert">{error}</p>}
-    {tab !== 'tasks' ? <Insights key={tab} tab={tab} onOpenTask={open} adminUserId={adminUserId} /> : <>
-      <section className="panel task-tools" aria-labelledby="tasks-heading">
+    {hasTasks && tab !== 'tasks' ? <Insights key={tab} tab={tab} onOpenTask={open} adminUserId={adminUserId} /> : <>
+      <section className={`panel task-tools${allTasks.length ? '' : ' task-tools-empty'}`} aria-labelledby={hasTasks ? 'tasks-heading' : undefined}>
         <div className="row heading task-tools-header">
-          <h1 id="tasks-heading">Задачи</h1>
+          {hasTasks && <h1 id="tasks-heading">Задачи</h1>}
           <div className="row task-tools-actions">
             <label className="import-action">
-              Импорт CSV / JSON
+              Загрузить CSV / JSON
               <input type="file" accept=".csv,.json" disabled={busy} onChange={event => {
                 const file = event.target.files[0];
                 if (file) {
@@ -726,10 +732,10 @@ function Workspace({ user, onLogout, tab, onTabChange }) {
                 event.target.value = '';
               }} />
             </label>
-            <button type="button" onClick={() => setEditor({ task: null })}>+ Новая задача</button>
+            <button type="button" onClick={() => setEditor({ task: null })}>Добавить задачу</button>
           </div>
         </div>
-        <div className="task-tools-grid">
+        {allTasks.length > 0 && <div className="task-tools-grid">
           <section className="task-tool" aria-labelledby="search-heading">
             <h2 id="search-heading">Поиск</h2>
             <input type="search" aria-label="Поиск по названию" placeholder="Название задачи"
@@ -771,14 +777,15 @@ function Workspace({ user, onLogout, tab, onTabChange }) {
               </select>
             </label>}
           </section>
-        </div>
-        {(Number.isFinite(timings?.list) || Number.isFinite(timings?.search)) && <div className="row">
+        </div>}
+        {allTasks.length > 0 && (Number.isFinite(timings?.list) || Number.isFinite(timings?.search)) && <div className="row">
           <ExecutionTime label={timings.listLabel} value={timings.list} />
           <ExecutionTime label="Поиск по дереву" value={timings.search} />
         </div>}
       </section>
       {editor && <TaskForm key={editor.task?.id || 'new'} task={editor.task} onSave={save} onCancel={() => setEditor(null)} />}
-      {!tasks.length && <p>Задачи не найдены.</p>}
+      {!loadedTasks && !error && <p role="status">Загружаю задачи…</p>}
+      {loadedTasks && allTasks.length > 0 && !tasks.length && <p>Задачи не найдены.</p>}
       {tasks.map(task => {
         const expanded = details?.id === task.id;
         const role = expanded ? details.members.find(member => member.userId === user.id)?.role : taskRoles[task.id];
@@ -864,6 +871,8 @@ export default function App() {
     return () => window.removeEventListener('popstate', readPath);
   }, []);
 
+  const navigateTab = useCallback((key, replace = false) => navigate(workspacePaths[key], replace), [navigate]);
+
   const page = resolvePage(pathname, Boolean(user));
   useEffect(() => {
     if (ready && pathname !== page) navigate(page, true);
@@ -886,7 +895,7 @@ export default function App() {
     {user
       ? <Workspace user={user} onLogout={logout}
           tab={Object.keys(workspacePaths).find(key => workspacePaths[key] === page)}
-          onTabChange={key => navigate(workspacePaths[key])} />
+          onTabChange={navigateTab} />
       : <Auth register={page === '/register'}
           onSwitch={(register, replace) => navigate(register ? '/register' : '/login', replace)}
           onLogin={account => { setError(''); setUser(account); }} />}
