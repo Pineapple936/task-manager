@@ -469,6 +469,10 @@ public class TaskService {
         Comparator<TaskDto> bstComparator = Comparator
                 .comparing(TaskDto::priority, Comparator.nullsFirst(Comparator.naturalOrder()))
                 .thenComparing(TaskDto::deadline, Comparator.nullsFirst(Comparator.reverseOrder()))
+                .thenComparing(
+                        TaskDto::estimatedDurationMinutes,
+                        Comparator.nullsFirst(Comparator.reverseOrder())
+                )
                 .thenComparing(TaskDto::id, Comparator.nullsFirst(Comparator.reverseOrder()));
 
         BinarySearchTree<TaskDto> availableTasks = new BinarySearchTree<>(bstComparator);
