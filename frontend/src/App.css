@@ -336,3 +336,16 @@ button.link-action { color:#235477; border-color:#8baaba; background:#f2f8fb; }
 .choice-list { display:grid; gap:7px; max-height:190px; overflow:auto; }
 .check-option { display:flex; align-items:center; gap:9px; font-weight:400; overflow-wrap:anywhere; }
 .check-option input[type=checkbox] { width:18px; height:18px; min-height:0; flex:none; accent-color:#851f56; }
+
+.chain-dialog { width:min(660px, calc(100% - 32px)); max-height:calc(100% - 32px); overflow:auto; }
+.chain-list { list-style:none; padding:0; display:grid; gap:8px; }
+.chain-list li { border:1px solid #e7bfd4; padding:10px; border-radius:12px; }
+.chain-list button { min-width:40px; padding:6px; }
+
+/* Множественный выбор задач */
+.chain-list { max-height: min(45dvh, 360px); overflow-y: auto; padding: 3px; margin: 0; }
+.chain-list .record-name { min-width: 0; overflow-wrap: anywhere; }
+.recommendation-choices { max-height: min(45dvh, 340px); padding: 5px; }
+.recommendation-choices .check-option { border: 1px solid #ead2e0; padding: 9px; border-radius: 9px; }
+.recommendation-choices .check-option:has(input:checked) { background: #f9e9f1; border-color: #b56991; }
+.recommendation-choices .task-status { font-size: .8rem; padding: 3px 8px; }

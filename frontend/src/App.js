@@ -405,52 +405,71 @@ function Insights({ tab, onOpenTask, adminUserId }) {
   </section>;
 }
 
-function LinkDialog({ task, allTasks, onClose, onLinked }) {
+function planChain(selected, tasks) {
+  if (selected.length < 2 || new Set(selected).size !== selected.length) throw new Error('Выберите не менее двух разных задач.');
+  const graph = new Map(tasks.map(task => [task.id, new Set((task.dependencies || []).map(dep => dep.id))]));
+  if (selected.some(id => !graph.has(id))) throw new Error('Одна из выбранных задач больше недоступна.');
+  function reaches(from, target) {
+    const seen = new Set(); const pending = [from];
+    while (pending.length) { const id = pending.pop(); if (id === target) return true; if (seen.has(id)) continue; seen.add(id); pending.push(...(graph.get(id) || [])); }
+    return false;
+  }
+  const edges = [];
+  for (let index = 1; index < selected.length; index += 1) {
+    const taskId = selected[index], dependencyId = selected[index - 1];
+    if (graph.get(taskId).has(dependencyId)) continue;
+    if (reaches(dependencyId, taskId)) throw new Error('Выбранный порядок образует цикл зависимостей. Измените последовательность.');
+    graph.get(taskId).add(dependencyId); edges.push({taskId,dependencyId});
+  }
+  return edges;
+}
+
+function LinkDialog({ task, allTasks, onClose, onLinked, user }) {
   const dialog = useRef(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const linkedIds = new Set(task.dependencies.map(item => item.id));
-  const choices = allTasks.filter(item => item.id !== task.id && !linkedIds.has(item.id));
-
-  useEffect(() => {
-    const element = dialog.current;
-    element.showModal();
-    return () => element.close();
-  }, []);
-
-  async function submit(event) {
-    event.preventDefault();
-    const id = new FormData(event.currentTarget).get('id');
-    if (!id || busy) return;
-    setBusy(true);
-    setError('');
-    try {
-      // Текущая задача зависит от выбранной: выбранную выполняют первой.
-      await api('/tasks/' + task.id + '/dependencies/' + id, 'POST');
-    } catch (err) {
-      setError(err.message);
-      setBusy(false);
-      return;
-    }
-    onLinked(task.id);
+  const [selected, setSelected] = useState([task.id]);
+  const [search, setSearch] = useState('');
+  const byId = new Map(allTasks.map(item => [item.id, item]));
+  const choices = allTasks.filter(item => !selected.includes(item.id) && item.name.toLocaleLowerCase('ru').includes(search.trim().toLocaleLowerCase('ru')));
+  useEffect(() => { const element = dialog.current; element.showModal(); return () => element.close(); }, []);
+  function move(index, delta) {
+    setSelected(items => { const next = [...items]; [next[index], next[index + delta]] = [next[index + delta], next[index]]; return next; });
   }
-
-  return <dialog ref={dialog} className="panel link-dialog" aria-labelledby="link-title"
-    onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
-    <form className="stack" onSubmit={submit}>
-      <h2 id="link-title">Добавить зависимость</h2>
-      <p>Что нужно выполнить раньше задачи «{task.name}»?</p>
-      {choices.length > 0 ? <label>Предыдущая задача
-        <select name="id" required disabled={busy}>
-          <option value="">Выбери задачу</option>
-          {choices.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-        </select>
-      </label> : <p>Нет других задач, которые можно выбрать.</p>}
-      {error && <p role="alert">{error}</p>}
-      <div className="row">
-        <button disabled={busy || !choices.length}>Добавить связь</button>
-        <button type="button" className="secondary" disabled={busy} onClick={onClose}>Отмена</button>
+  async function submit(event) {
+    event.preventDefault(); if (busy || selected.length < 2) return;
+    setBusy(true); setError('');
+    const added = [];
+    try {
+      // A → B means B depends on A. Verify every edge's destination is editable before writes.
+      const fresh = new Map();
+      for (const id of selected) fresh.set(id, await api('/tasks/' + id));
+      for (const id of selected.slice(1)) {
+        const role = fresh.get(id).members.find(member => member.userId === user.id)?.role;
+        if (user.role !== 'ADMIN' && !['owner', 'editor'].includes(role)) throw new Error('Нет прав менять задачу «' + fresh.get(id).name + '».');
+      }
+      const edges = planChain(selected, [...allTasks, ...fresh.values()]);
+      for (const {taskId, dependencyId} of edges) {
+        await api('/tasks/' + taskId + '/dependencies/' + dependencyId, 'POST');
+        added.push(fresh.get(taskId).name);
+      }
+      await onLinked(task.id);
+    } catch (err) {
+      setError((added.length ? 'Уже сохранены связи для: ' + added.join(', ') + '. ' : '') + err.message + ' Проверьте порядок и повторите при необходимости.');
+      setBusy(false);
+    }
+  }
+  return <dialog ref={dialog} className="panel link-dialog chain-dialog" aria-labelledby="link-title" onCancel={e => {e.preventDefault(); if (!busy) onClose();}}>
+    <form className="stack" onSubmit={submit}><h2 id="link-title">Порядок выполнения задач</h2><p>Выберите не менее двух задач и расставьте их в нужном порядке. Каждая следующая задача будет зависеть от предыдущей.</p>
+      <label>Найти задачу<input type="search" value={search} disabled={busy} onChange={e => setSearch(e.target.value)} placeholder="Название задачи" /></label>
+      <div className="box stack chain-picker">
+        <div className="row heading"><strong>Доступные задачи</strong><button type="button" className="secondary" disabled={busy || !choices.length} onClick={() => setSelected(ids => [...new Set([...ids, ...choices.map(item => item.id)])])}>{search.trim() ? 'Добавить найденные' : 'Добавить все'}</button></div>
+        {choices.length ? <div className="choice-list recommendation-choices">{choices.map(item => <label key={item.id} className="check-option"><input type="checkbox" checked={false} disabled={busy} onChange={() => setSelected(ids => [...new Set([...ids,item.id])])}/><span className="record-name">{item.name}</span><TaskStatus status={item.status}/></label>)}</div> : <p>{search.trim() ? 'По этому названию нет доступных задач.' : 'Все доступные задачи уже выбраны.'}</p>}
+        <small>Отмеченные задачи добавляются в последовательность ниже. Порядок можно изменить стрелками.</small>
       </div>
+      <div className="row heading"><strong>Выбрано задач: {selected.length}</strong><button type="button" className="secondary" disabled={busy || !selected.length} onClick={() => setSelected([])}>Очистить</button></div>
+      <ol className="chain-list">{selected.map((id,i) => <li className="row" key={id}><span className="record-name">{i + 1}. {byId.get(id)?.name || task.name}</span><button type="button" className="secondary" aria-label="Переместить выше" disabled={busy || i === 0} onClick={() => move(i,-1)}>↑</button><button type="button" className="secondary" aria-label="Переместить ниже" disabled={busy || i === selected.length - 1} onClick={() => move(i,1)}>↓</button><button type="button" className="secondary" aria-label="Исключить задачу" disabled={busy} onClick={() => setSelected(ids => ids.filter(item => item !== id))}>×</button></li>)}</ol>
+      {error && <p role="alert">{error}</p>}<div className="row"><button disabled={busy || selected.length < 2}>{busy ? 'Сохраняю…' : 'Сохранить связи'}</button><button type="button" className="secondary" disabled={busy} onClick={onClose}>Закрыть</button></div>
     </form>
   </dialog>;
 }
@@ -847,8 +866,8 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
     {details && <TaskDetails key={details.id} task={details} tags={tags} user={user} directory={directory}
       mutate={mutate} busy={busy} error={error} initialSection={detailSection} onClose={closeDetails} onOpenTask={open} />}
     {deleteTask && <ConfirmDialog title="Удаление задачи" message={'Удалить задачу «' + deleteTask.name + '»? Это действие нельзя отменить.'} onClose={() => setDeleteTask(null)} onConfirm={async () => { await api('/tasks/' + deleteTask.id, 'DELETE'); if (details?.id === deleteTask.id) closeDetails(); load().catch(err => setError(err.message)); }} />}
-    {linkTask && <LinkDialog task={linkTask} allTasks={allTasks}
-      onClose={() => setLinkTask(null)} onLinked={refreshAfterLink} />}
+    {linkTask && <LinkDialog task={linkTask} allTasks={allTasks} user={user}
+      onClose={() => { setLinkTask(null); load().catch(err => setError(err.message)); }} onLinked={refreshAfterLink} />}
   </main>;
 }
 
