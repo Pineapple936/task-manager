@@ -19,6 +19,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class TaskPlanningTest {
     private final TaskRepository repository = mock(TaskRepository.class);
@@ -400,9 +401,12 @@ class TaskPlanningTest {
         );
     }
 
-    // Проверяет поиск по названию среди задач пользователя
-    @Test
-    void searchesUserTasksByName() {
+    // Проверяет поиск подстроки без учёта регистра среди доступных задач
+    @ParameterizedTest
+    @ValueSource(strings = {"отч", "чёт", "ЧЁТ", "Подготовить отчёт"})
+    void searchesUserTasksByName(
+            String query
+    ) {
         TaskDto report = new TaskDto(
                 1L,
                 10L,
@@ -416,21 +420,24 @@ class TaskPlanningTest {
         );
         when(repository.findAllByUserId(10L)).thenReturn(List.of(report, task(2L, 5)));
 
-        var result = service.searchTasksByName(10L, "отч");
+        var result = service.searchTasks(10L, query);
 
         assertEquals(List.of(report), result.result());
         assertTrue(result.executionTimeMs() >= 0);
+        verify(repository).findAllByUserId(10L);
+        verify(repository, never()).findAll();
     }
 
-    // Проверяет пустой результат и время без загрузки задач для пустого поискового
-    // запроса
+    // Проверяет пустой измеренный результат при отсутствии совпадений
     @Test
-    void blankSearchSkipsLoadingAndReturnsMeasuredResult() {
-        var result = service.searchTasksByName(10L, "   ");
+    void missingSearchReturnsEmptyMeasuredResult() {
+        when(repository.findAllByUserId(10L)).thenReturn(List.of(task(1L, 5)));
+
+        var result = service.searchTasks(10L, "письмо");
 
         assertEquals(List.of(), result.result());
         assertTrue(result.executionTimeMs() >= 0);
-        verifyNoInteractions(repository);
+        verify(repository).findAllByUserId(10L);
     }
 
     private static TaskDto task(

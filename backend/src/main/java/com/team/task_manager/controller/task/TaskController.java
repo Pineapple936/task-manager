@@ -341,16 +341,13 @@ public class TaskController {
     }
 
     @GetMapping("/search")
-    public List<TaskListItemResponse> searchTasks(
+    public AlgorithmResponse<List<TaskListItemResponse>> searchTasks(
             @AuthenticationPrincipal
             AuthenticatedUser user,
-            @RequestParam
+            @RequestParam("name")
             @NotBlank
             String query
     ) {
-        return taskService.searchTasks(user.id(), query)
-                .stream()
-                .map(taskMapper::toListItemResponse)
-                .toList();
+        return taskMapper.toListResponse(taskService.searchTasks(user.id(), query));
     }
 }

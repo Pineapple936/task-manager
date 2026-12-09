@@ -510,16 +510,17 @@ public class TaskService {
     }
 
     @Transactional(readOnly = true)
-    public List<TaskDto> searchTasks(
+    public AlgorithmResult<List<TaskDto>> searchTasks(
             Long userId,
             String query
     ) {
         List<TaskDto> tasks = taskRepository.findAllByUserId(userId);
 
-        KMPMatcher matcher = new KMPMatcher(query);
-
-        return tasks.stream()
-                .filter(task -> matcher.contains(task.name()))
-                .toList();
+        return AlgorithmTimer.measure(() -> {
+            KMPMatcher matcher = new KMPMatcher(query);
+            return tasks.stream()
+                    .filter(task -> matcher.contains(task.name()))
+                    .toList();
+        });
     }
 }

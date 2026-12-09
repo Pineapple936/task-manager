@@ -92,6 +92,53 @@ class AdminTaskControllerTest {
         SecurityContextHolder.clearContext();
     }
 
+    // Проверяет поиск подстроки только среди своих и доступных совместных задач
+    @ParameterizedTest
+    @EnumSource(
+            value = TaskMemberRole.class,
+            names = {"editor", "viewer"}
+    )
+    void searchesOnlyAccessibleTasks(
+            TaskMemberRole role
+    ) throws Exception {
+        TaskDto own = createTask(owner, "Подготовить отчёт", 5, null);
+        TaskDto shared = createTask(otherOwner, "Проверить отчёт", 5, null);
+        createTask(otherOwner, "Закрытый отчёт", 5, null);
+        members.add(shared.id(), owner.id(), role);
+
+        mvc.perform(
+                get("/tasks/search").param("name", "ЧЁТ")
+                        .session(session(owner))
+        )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.length()").value(2))
+                .andExpect(
+                        jsonPath("$.result[*].id").value(
+                                hasItems(
+                                        own.id()
+                                                .intValue(),
+                                        shared.id()
+                                                .intValue()
+                                )
+                        )
+                )
+                .andExpect(jsonPath("$.executionTimeMs").isNumber());
+    }
+
+    // Проверяет отказ для пустого поискового запроса в обычном контроллере задач
+    @ParameterizedTest
+    @ValueSource(strings = {"", "   "})
+    void rejectsBlankTaskSearch(
+            String query
+    ) throws Exception {
+        mvc.perform(
+                get("/tasks/search").param("name", query)
+                        .session(session(owner))
+        )
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("VALIDATION_ERROR"));
+    }
+
     // Проверяет создание задачи выбранному владельцу, чтение, изменение и повторное
     // удаление
     @Test

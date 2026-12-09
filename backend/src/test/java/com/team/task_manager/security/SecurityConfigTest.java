@@ -83,6 +83,8 @@ class SecurityConfigTest {
         mvc.perform(get("/admin/users"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.error").value("UNAUTHORIZED"));
+        mvc.perform(get("/admin/users/search").param("query", "egor"))
+                .andExpect(status().isUnauthorized());
         mvc.perform(post("/admin/users"))
                 .andExpect(status().isUnauthorized());
         mvc.perform(delete("/admin/users/2"))
@@ -185,6 +187,11 @@ class SecurityConfigTest {
                 .andExpect(jsonPath("$.error").value("ACCESS_DENIED"));
         mvc.perform(get("/admin/users").session(session))
                 .andExpect(status().isForbidden());
+        mvc.perform(
+                get("/admin/users/search").param("query", "egor")
+                        .session(session)
+        )
+                .andExpect(status().isForbidden());
         mvc.perform(post("/admin/users").session(session))
                 .andExpect(status().isForbidden());
         mvc.perform(delete("/admin/users/2").session(session))
@@ -274,6 +281,56 @@ class SecurityConfigTest {
         mvc.perform(delete("/admin/users/2").session(session))
                 .andExpect(status().isNoContent());
         verify(repository, org.mockito.Mockito.times(2)).deleteById(2L);
+    }
+
+    // Проверяет поиск пользователей администратором без выдачи паролей и хешей
+    @Test
+    void adminCanSearchUsers() throws Exception {
+        MockHttpSession session = login(UserRole.ADMIN);
+        UserDto admin = repository.findById(1L)
+                .orElseThrow();
+        UserDto user = new UserDto(
+                2L,
+                "stepa",
+                "hash",
+                UserRole.USER,
+                null
+        );
+        when(repository.findAll()).thenReturn(List.of(admin, user));
+
+        mvc.perform(
+                get("/admin/users/search").param("query", "GOR")
+                        .session(session)
+        )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(1))
+                .andExpect(jsonPath("$[0].username").value("egor"))
+                .andExpect(jsonPath("$[0].password").doesNotExist())
+                .andExpect(jsonPath("$[0].passwordHash").doesNotExist());
+        mvc.perform(
+                get("/admin/users/search").param("query", "unknown")
+                        .session(session)
+        )
+                .andExpect(status().isOk())
+                .andExpect(content().json("[]"));
+    }
+
+    // Проверяет отказ для отсутствующего и пустого запроса без загрузки
+    // пользователей
+    @Test
+    void rejectsMissingAndBlankUserSearch() throws Exception {
+        MockHttpSession session = login(UserRole.ADMIN);
+
+        for (var request : List.of(
+                get("/admin/users/search"), get("/admin/users/search").param("query", ""),
+                get("/admin/users/search").param("query", "   ")
+        )) {
+            mvc.perform(request.session(session))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.error").value("VALIDATION_ERROR"));
+        }
+        verify(repository, org.mockito.Mockito.never()).findAll();
     }
 
     // Проверяет пустой список пользователей

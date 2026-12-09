@@ -482,7 +482,7 @@ class TaskControllerTest {
                 java.util.List.of(task),
                 1.42
         );
-        when(taskService.searchTasksByName(USER_ID, "Task")).thenReturn(timedTasks);
+        when(taskService.searchTasks(USER_ID, "Task")).thenReturn(timedTasks);
         when(taskService.getTopNPriorityTasks(USER_ID, 5, TopNAlgorithm.BST))
                 .thenReturn(timedTasks);
         when(taskService.getRecommendedOrder(USER_ID, null)).thenReturn(timedTasks);
