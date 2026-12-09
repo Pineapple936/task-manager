@@ -133,12 +133,14 @@ function localDateTime(value) {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }
 
-function TaskForm({ task, onSave, onCancel, tags = [], directory, user, allTasks = [] }) {
+function TaskForm({ task, onSave, onCancel, tags = [], directory, user, allTasks = [], adminCreate = false }) {
   const dialog = useRef(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
   const [newMembers, setNewMembers] = useState([]);
+  const [memberChanges, setMemberChanges] = useState({});
+  const [ownerId, setOwnerId] = useState(user.id);
   const [dependencies, setDependencies] = useState((task?.dependencies || []).map(item => item.id));
   const [dependencySearch, setDependencySearch] = useState('');
   const dependencyChoices = [...new Map([...allTasks, ...(task?.dependencies || [])].map(item => [item.id, item])).values()].filter(item => item.id !== task?.id);
@@ -166,7 +168,9 @@ function TaskForm({ task, onSave, onCancel, tags = [], directory, user, allTasks
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const name = form.get('name').trim();
+    if (busy) return;
     if (!name) { setError('Введи название задачи.'); return; }
+    if (tagName.trim()) { setError('Добавьте введённый тег в задачу кнопкой «Добавить тег в задачу» или очистите поле.'); return; }
     if (!task && !form.get('deadline')) { setError('Укажи срок выполнения.'); return; }
     const values = { name, description: form.get('description') };
     values.priority = Number(form.get('priority'));
@@ -178,12 +182,14 @@ function TaskForm({ task, onSave, onCancel, tags = [], directory, user, allTasks
       : values;
     setBusy(true);
     setError('');
-    try { await onSave(changes, { selectedTags, newTags, newMembers, dependencies }); } catch (err) { setError(err.message); } finally { setBusy(false); }
+    try { await onSave(changes, { selectedTags, newTags, newMembers: newMembers.filter(member => member.userId !== ownerId || !adminCreate), dependencies, ownerId, memberChanges }); } catch (err) { setError(err.message); } finally { setBusy(false); }
   }
   return <dialog ref={dialog} className="panel task-form-dialog" aria-labelledby="task-form-title"
     onCancel={event => { event.preventDefault(); if (!busy) onCancel(); }}>
-    <form className="stack" onSubmit={submit}>
+    <form className="stack" onSubmit={submit} aria-busy={busy}>
       <h2 id="task-form-title">{task ? 'Редактирование задачи' : 'Новая задача'}</h2>
+      <fieldset className="task-form-body stack" disabled={busy}>
+      {adminCreate && !task && <label>Владелец новой задачи<select required value={ownerId} onChange={event => setOwnerId(Number(event.target.value))}>{(directory || [user]).map(item => <option value={item.id} key={item.id}>{item.username}</option>)}</select></label>}
       <label>Название<input name="name" defaultValue={task?.name} maxLength={255} required /></label>
       <label>Описание<textarea name="description" defaultValue={task?.description} maxLength={5000} rows={3} /></label>
       <div className="task-form-fields">
@@ -201,9 +207,16 @@ function TaskForm({ task, onSave, onCancel, tags = [], directory, user, allTasks
         {!dependencyChoices.length && <small>Других задач пока нет.</small>}
       </fieldset>
       {(!task || user.role === 'ADMIN' || task.members.some(member => member.userId === user.id && member.role === 'owner')) && <fieldset className="stack form-options"><legend>Участники</legend>
+        {(task?.members || []).map(member => {
+          const role = Object.prototype.hasOwnProperty.call(memberChanges, member.userId) ? memberChanges[member.userId] : member.role;
+          return <div className="member-edit-row" key={member.userId}><strong>{member.username}</strong>
+            {member.role === 'owner' ? <span className="task-role">Владелец</span> : role === null ? <><small>Доступ будет удалён</small><button type="button" className="secondary" onClick={() => setMemberChanges(changes => {const next = {...changes}; delete next[member.userId]; return next;})}>Восстановить</button></> : <><select aria-label={'Роль ' + member.username} value={role} onChange={event => {const value=event.target.value;setMemberChanges(changes => {const next={...changes};if(value===member.role)delete next[member.userId];else next[member.userId]=value;return next;});}}><option value="editor">Редактор</option><option value="viewer">Читатель</option></select><button type="button" className="secondary" onClick={() => setMemberChanges(changes => ({...changes,[member.userId]:null}))}>Убрать доступ</button></>}
+          </div>;
+        })}
         {newMembers.map(member => <div className="row" key={member.userId}><span className="record-name">{member.username || 'Участник по ID'} · {roleLabels[member.role]}</span><button type="button" className="secondary" onClick={() => setNewMembers(items => items.filter(item => item.userId !== member.userId))}>Убрать</button></div>)}
-        <MemberPicker users={directory} selectedIds={[user.id, ...(task?.members || []).map(member => member.userId), ...newMembers.map(member => member.userId)]} busy={busy} onAdd={member => setNewMembers(items => [...items, member])} />
+        <MemberPicker users={directory} allowManualId={user.role !== 'ADMIN'} selectedIds={[...(!task ? [adminCreate ? ownerId : user.id] : []), ...(task?.members || []).map(member => member.userId), ...newMembers.map(member => member.userId)]} busy={busy} onAdd={member => setNewMembers(items => [...items, member])} />
       </fieldset>}
+      </fieldset>
       {error && <p role="alert">{error}</p>}
       <div className="row">
         <button disabled={busy}>{busy ? 'Сохраняю…' : 'Сохранить'}</button>
@@ -213,98 +226,44 @@ function TaskForm({ task, onSave, onCancel, tags = [], directory, user, allTasks
   </dialog>;
 }
 
-function MemberPicker({ users, selectedIds = [], onAdd, busy }) {
+function MemberPicker({ users, selectedIds = [], onAdd, busy, allowManualId = false }) {
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState('');
   const [role, setRole] = useState('editor');
-  const choices = users?.filter(item => !selectedIds.includes(item.id) && item.username.toLocaleLowerCase('ru').includes(search.trim().toLocaleLowerCase('ru'))) || [];
-  return <div className="stack"><label>{users ? 'Имя или логин участника' : 'ID участника (временный способ)'}<input type={users ? 'search' : 'number'} min="1" max={Number.MAX_SAFE_INTEGER} value={users ? search : selected} onChange={e => { if (users) { setSearch(e.target.value); setSelected(''); } else setSelected(e.target.value); }} /></label>
-    {users ? <label>Выбрать пользователя<select value={selected} onChange={e => setSelected(e.target.value)}><option value="">{choices.length ? 'Выберите пользователя' : 'Совпадений нет'}</option>{choices.map(item => <option value={item.id} key={item.id}>{item.username}</option>)}</select></label> : <small>Поиск по имени пока доступен только администратору: сервер не предоставляет справочник обычному пользователю.</small>}
-    <label>Роль<select value={role} onChange={e => setRole(e.target.value)}><option value="editor">Редактор</option><option value="viewer">Читатель</option></select></label>
-    <button type="button" disabled={busy || !Number.isSafeInteger(Number(selected)) || Number(selected) < 1 || selectedIds.includes(Number(selected))} onClick={() => { onAdd({ userId: Number(selected), role, username: users?.find(item => item.id === Number(selected))?.username }); setSelected(''); setSearch(''); }}>Добавить участника</button>
+  const [manual, setManual] = useState(false);
+  const manualMode = allowManualId && manual;
+  const choices = (users || []).filter(item => !selectedIds.includes(item.id) && item.username.toLocaleLowerCase('ru').includes(search.trim().toLocaleLowerCase('ru')));
+  const valid = Number.isSafeInteger(Number(selected)) && Number(selected) >= 1 && !selectedIds.includes(Number(selected)) && (manualMode || choices.some(item => item.id === Number(selected)));
+  return <div className="stack">
+    {manualMode ? <label>ID участника (временный способ)<input type="number" min="1" max={Number.MAX_SAFE_INTEGER} step="1" value={selected} onChange={event => setSelected(event.target.value)} /></label> : <>
+      <label>Имя или логин участника<input type="search" value={search} onChange={event => {setSearch(event.target.value);setSelected('');}} placeholder="Введите имя пользователя" /></label>
+      <label>Выбрать пользователя<select value={selected} onChange={event => setSelected(event.target.value)}><option value="">{users === null ? 'Загрузка справочника…' : choices.length ? 'Выберите пользователя' : 'Совпадений нет'}</option>{choices.map(item => <option value={item.id} key={item.id}>{item.username}</option>)}</select></label>
+    </>}
+    {allowManualId && <><small>По имени доступны участники уже доступных вам задач. Сервер пока не предоставляет поиск всех пользователей для обычной роли.</small><button type="button" className="secondary" disabled={busy} onClick={() => {setManual(value => !value);setSelected('');setSearch('');}}>{manualMode ? 'Вернуться к поиску по имени' : 'Нет в списке? Добавить по ID'}</button></>}
+    <label>Роль<select value={role} onChange={event => setRole(event.target.value)}><option value="editor">Редактор</option><option value="viewer">Читатель</option></select></label>
+    <button type="button" disabled={busy || !valid} onClick={() => {onAdd({userId:Number(selected),role,username:choices.find(item=>item.id===Number(selected))?.username});setSelected('');setSearch('');}}>Добавить участника</button>
   </div>;
 }
 
-function TaskDetails({ task, tags, user, mutate, busy, error, onClose, initialSection, onOpenTask, directory }) {
-  const dialog = useRef(null);
-  const [section, setSection] = useState(initialSection);
-  useEffect(() => {
-    const element = dialog.current;
-    element.showModal();
-    return () => element.close();
-  }, []);
-  const role = user.role === 'ADMIN' ? 'owner' : task.members.find(member => member.userId === user.id)?.role;
-  const canEdit = role === 'owner' || role === 'editor';
-  const availableTags = tags.filter(tag => !task.tags.some(current => current.id === tag.id));
-  const base = '/tasks/' + task.id;
-
-  function add(event, path) {
-    event.preventDefault();
-    const id = new FormData(event.currentTarget).get('id');
-    if (id) mutate(path + '/' + id, 'POST');
-  }
-  return <dialog ref={dialog} className="panel task-details-dialog" aria-labelledby="task-details-title"
-    onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
-    <div className="stack">
-      <header className="row task-details-header">
-        <h2 id="task-details-title">{task.name}</h2>
-        <button type="button" className="secondary" disabled={busy} onClick={onClose}>Закрыть</button>
-      </header>
-      <div className="row">
-        <TaskStatus status={task.status} />
-        <span className="task-role">Приоритет {task.priority}</span>
-      </div>
-      <nav className="row task-details-nav" aria-label="Разделы задачи">
-        {Object.entries({ note: 'Заметка', links: 'Связи', tags: 'Теги', members: 'Участники' }).map(([key, title]) =>
-          <button type="button" key={key} aria-pressed={section === key}
-            className={section === key ? '' : 'secondary'} onClick={() => setSection(key)}>{title}</button>)}
-      </nav>
-      {error && <p role="alert">{error}</p>}
-      {section === 'note' && <p className="note">{task.description || 'У задачи пока нет описания.'}</p>}
-      {section === 'links' && <section className="box stack">
-        <h3>Зависимости</h3>
-        <p>Эти задачи нужно выполнить раньше текущей.</p>
-        {task.dependencies.length ? <ul className="record-list" role="list">{task.dependencies.map(dep => <li className="row" key={dep.id}>
-          <button type="button" className="task-title-link record-name" aria-haspopup="dialog"
-            disabled={busy} onClick={() => onOpenTask(dep.id)}>{dep.name}</button>
-          <TaskStatus status={dep.status} />
-          {canEdit && <button disabled={busy} className="secondary" onClick={() => mutate(base + '/dependencies/' + dep.id, 'DELETE')}>Убрать связь</button>}
-        </li>)}</ul> : <p>Зависимостей пока нет.</p>}
-      </section>}
-      {section === 'tags' && <section className="box stack">
-        <h3>Теги</h3>
-        {!task.tags.length && <p>Тегов пока нет.</p>}
-        <div className="row">{task.tags.map(tag => <span className="tag" key={tag.id}>{tag.name}{canEdit && <button disabled={busy} className="secondary" aria-label={'Убрать тег ' + tag.name} onClick={() => mutate(base + '/tags/' + tag.id, 'DELETE')}>×</button>}</span>)}</div>
-        {canEdit && availableTags.length > 0 && <form className="row" onSubmit={event => add(event, base + '/tags')}>
-          <select aria-label="Доступные теги" name="id" required><option value="">Выбери тег</option>{availableTags.map(tag => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</select>
-          <button disabled={busy}>Добавить тег</button>
-        </form>}
-      </section>}
-      {section === 'members' && <section className="box stack">
-        <h3>Совместная работа</h3>
-        <p>Редактор может менять заметку. Читатель может её просматривать.</p>
-        <ul className="record-list" role="list">{task.members.map(member => <li className="row" key={member.userId}>
-          <strong className="record-name">{member.username}</strong>
-          <span className="task-role">{roleLabels[member.role]}</span>
-          {role === 'owner' && member.role !== 'owner' && <>
-            <button disabled={busy} className="secondary" onClick={() => mutate(base + '/members/' + member.userId, 'PATCH', { role: member.role === 'editor' ? 'viewer' : 'editor' })}>Сделать {member.role === 'editor' ? 'читателем' : 'редактором'}</button>
-            <button disabled={busy} className="secondary" onClick={() => mutate(base + '/members/' + member.userId, 'DELETE')}>Убрать доступ</button>
-          </>}
-        </li>)}</ul>
-        {role === 'owner' && <MemberPicker users={directory} selectedIds={task.members.map(member => member.userId)} busy={busy} onAdd={({ userId, role }) => mutate(base + '/members', 'POST', { userId, role })} />}
-      </section>}
-    </div>
-  </dialog>;
+function TaskDetails({ task, onClose }) {
+  return <section className="panel stack task-detail-page" aria-labelledby="task-details-title">
+    <header className="row heading"><h1 id="task-details-title">{task.name}</h1><button type="button" className="secondary" onClick={onClose}>К списку задач</button></header>
+    <div className="row"><TaskStatus status={task.status}/><span className="task-role">Приоритет {task.priority}</span></div>
+    <dl className="detail-meta"><div><dt>Срок выполнения</dt><dd>{task.deadline ? new Date(task.deadline).toLocaleString('ru-RU') : 'Не указан'}</dd></div><div><dt>Дата создания</dt><dd>{task.createdAt ? new Date(task.createdAt).toLocaleString('ru-RU') : 'Не указана'}</dd></div></dl>
+    <h2>Описание</h2><p className="note">{task.description || 'У задачи пока нет описания.'}</p>
+    <h2>Предшествующие задачи</h2>{task.dependencies.length ? <ul className="record-list">{task.dependencies.map(dep => <li className="row" key={dep.id}><span className="record-name">{dep.name}</span><TaskStatus status={dep.status}/></li>)}</ul> : <p>Нет зависимостей.</p>}
+    <h2>Теги</h2><div className="row">{task.tags.length ? task.tags.map(tag => <span className="tag" key={tag.id}>{tag.name}</span>) : 'Нет тегов.'}</div>
+    <h2>Участники</h2><ul className="record-list">{task.members.map(member => <li key={member.userId} className="row"><span className="record-name">{member.username}</span><span className="task-role">{roleLabels[member.role]}</span></li>)}</ul>
+  </section>;
 }
 
-function TaskRanking({ tasks, isPlan, onOpenTask }) {
+function TaskRanking({ tasks, isPlan }) {
   if (!tasks.length) return <p className="insight-empty">Задач пока нет.</p>;
   return <ol className="ranking-list" role="list">
     {tasks.map((task, index) => <li key={task.id}>
       <span className="ranking-position" aria-hidden="true">{index + 1}</span>
       <div className="ranking-task">
-        <h2><button type="button" className="task-title-link" aria-haspopup="dialog"
-          onClick={() => onOpenTask(task.id)}>{task.name}</button></h2>
+        <div className="row"><h2 className="task-name">{task.name}</h2></div>
         <div className="row">
           <TaskStatus status={task.status} />
           <span className="task-role">Приоритет {task.priority}</span>
@@ -313,8 +272,7 @@ function TaskRanking({ tasks, isPlan, onOpenTask }) {
           <h3>Сначала выполнить</h3>
           <ul className="record-list" role="list">
             {task.dependencies.map(dep => <li className="row" key={dep.id}>
-              <button type="button" className="task-title-link record-name" aria-haspopup="dialog"
-                onClick={() => onOpenTask(dep.id)}>{dep.name}</button>
+              <span className="record-name">{dep.name}</span>
               <TaskStatus status={dep.status} />
             </li>)}
           </ul>
@@ -369,7 +327,7 @@ function topPriorityPath(n, adminUserId, algorithm) {
   return '/tasks/top-priority?' + params;
 }
 
-function Insights({ tab, onOpenTask, adminUserId }) {
+function Insights({ tab, adminUserId }) {
   const [algorithm, setAlgorithm] = useState('BST');
   const [count, setCount] = useState(5);
   const [countInput, setCountInput] = useState('5');
@@ -400,7 +358,7 @@ function Insights({ tab, onOpenTask, adminUserId }) {
       ? <TaskStatistics data={result} />
       : <>
         <ExecutionTime label={tab === 'plan' ? 'Расчёт порядка' : 'Подбор задач'} value={result.executionTimeMs} />
-        <TaskRanking tasks={result.tasks} isPlan={tab === 'plan'} onOpenTask={onOpenTask} />
+        <TaskRanking tasks={result.tasks} isPlan={tab === 'plan'} />
       </>}
   </section>;
 }
@@ -516,7 +474,6 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
   const [directory, setDirectory] = useState(null);
   useEffect(() => { if (user.role !== 'ADMIN') return; let active = true; api('/admin/users').then(items => { if (active) setDirectory(items); }).catch(err => { if (active) setError(err.message); }); return () => {active = false;}; }, [user.role]);
   const [details, setDetails] = useState(null);
-  const [detailSection, setDetailSection] = useState('note');
   const detailRequest = useRef(0);
   const [linkTask, setLinkTask] = useState(null);
   const [deleteTask, setDeleteTask] = useState(null);
@@ -631,11 +588,6 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
     finally { setBusy(false); }
   }
 
-  async function open(id, section = 'note') {
-    setDetailSection(section);
-    onTaskRoute(id);
-  }
-
   useEffect(() => {
     if (!routeTaskId) { detailRequest.current += 1; setDetails(null); return; }
     const request = ++detailRequest.current;
@@ -711,7 +663,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
     }
   }
 
-  async function save(values, { selectedTags, newTags, newMembers, dependencies }) {
+  async function save(values, { selectedTags, newTags, newMembers, dependencies, memberChanges }) {
     setError('');
     const { status: nextStatus, ...baseValues } = values;
     let saved = editor.task;
@@ -734,6 +686,9 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
     const depName = id => [...allTasks, ...(saved.dependencies || [])].find(item => item.id === id)?.name || 'задача';
     for (const id of oldDeps) if (!desiredDeps.has(id)) await attempt('Удаление связи с «' + depName(id) + '»', () => api(base + '/dependencies/' + id, 'DELETE'));
     for (const id of desiredDeps) if (!oldDeps.has(id)) await attempt('Связь с «' + depName(id) + '»', () => api(base + '/dependencies/' + id, 'POST'));
+    for (const [id, role] of Object.entries(memberChanges || {})) {
+      await attempt('Изменение доступа участника', () => role === null ? api(base + '/members/' + id, 'DELETE') : api(base + '/members/' + id, 'PATCH', { role }));
+    }
     for (const member of newMembers) await attempt('Добавление участника ' + (member.username || ''), () => api(base + '/members', 'POST', { userId: member.userId, role: member.role }));
     if (nextStatus && nextStatus !== saved.status) {
       try { await api(base, 'PATCH', { status: nextStatus }); setStatusFeedback({ id: saved.id, message: 'Статус сохранён.', success: true }); }
@@ -751,7 +706,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
     {(allTasks.length > 0 || tab !== 'tasks') && <nav aria-label="Разделы" className="row">{Object.entries({ tasks: 'Задачи', plan: 'Рекомендуемый порядок', top: 'Высший приоритет', stats: 'Статистика', tags: 'Теги' }).map(([key, title]) =>
       <button key={key} aria-pressed={tab === key} className={tab === key ? '' : 'secondary'} onClick={() => onTabChange(key)}>{title}</button>)}</nav>}
     {error && !details && <p role="alert">{error}</p>}
-    {tab === 'tags' ? <TagManager onChanged={async () => { setTags(await api('/tags')); await load(); }} /> : tab !== 'tasks' ? <Insights key={tab} tab={tab} onOpenTask={open} adminUserId={adminUserId} /> : <>
+    {routeTaskId ? (details ? <TaskDetails task={details} onClose={closeDetails}/> : <section className="panel stack"><p role={error ? 'alert' : 'status'}>{error || 'Загружаю задачу…'}</p><button className="secondary" onClick={closeDetails}>К списку задач</button></section>) : tab === 'tags' ? <TagManager onChanged={async () => { setTags(await api('/tags')); await load(); }} /> : tab !== 'tasks' ? <Insights key={tab} tab={tab} adminUserId={adminUserId} /> : <>
       {!listReady ? <p role="status">Загружаю задачи…</p> : !allTasks.length ? <section className="panel empty-tasks">
         <svg className="empty-icon" viewBox="0 0 80 80" aria-hidden="true"><rect x="16" y="12" width="48" height="60" rx="8" fill="none" stroke="currentColor" strokeWidth="3"/><rect x="29" y="7" width="22" height="12" rx="4" fill="currentColor"/><path d="M25 33h6m6 0h18M25 45h6m6 0h18M25 57h6m6 0h18" stroke="currentColor" strokeWidth="3" strokeLinecap="round"/><circle cx="63" cy="62" r="12" fill="currentColor"/><path d="M57 62h12m-6-6v12" stroke="white" strokeWidth="2"/></svg>
         <h1>У вас пока нет задач</h1><p>Создайте свою первую задачу или загрузите существующие задачи из файла, чтобы начать работу.</p>
@@ -830,8 +785,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
         const role = expanded ? details.members.find(member => member.userId === user.id)?.role : taskRoles[task.id];
         return <article className="panel stack" key={task.id}>
           <div className="row">
-            <h2><button type="button" className="task-title-link" aria-haspopup="dialog"
-              disabled={busy} onClick={() => open(task.id)}>{task.name}</button></h2>
+            <h2 className="task-name">{task.name}</h2>
             {roleLabels[role] && <span className="task-role">Твоя роль: {roleLabels[role]}</span>}
           </div>
           <div className="row task-card-meta">
@@ -842,15 +796,10 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
               {statusFeedback.message}
             </p>}
           </div>
-          {task.dependencies.length > 0 && <div className="row task-dependency-preview">
-            <span>Сначала выполнить</span>
-            <button type="button" className="task-title-link" aria-haspopup="dialog" disabled={busy}
-              onClick={() => open(task.dependencies[0].id)}>{task.dependencies[0].name}</button>
-            {task.dependencies.length > 1 && <button type="button" className="secondary" aria-haspopup="dialog"
-              disabled={busy} onClick={() => open(task.id, 'links')}>Ещё {task.dependencies.length - 1}</button>}
-          </div>}
+          {task.dependencies.length > 0 && <div className="row task-dependency-preview"><span>Сначала выполнить:</span><span>{task.dependencies.map(dep => dep.name).join(', ')}</span></div>}
           <div className="row">{task.tags.map(tag => <span className="tag" key={tag.id}>{tag.name}</span>)}</div>
           <div className="row">
+            {role === 'viewer' && user.role !== 'ADMIN' && <a className="read-task-link" href={'/app/tasks/' + task.id}>Подробнее</a>}
             {(user.role === 'ADMIN' || role !== 'viewer') && <><button type="button" className="secondary link-action" disabled={busy || checkingPermission !== null}
               onClick={() => runCardAction(task, 'link')}>↗ Связать</button>
             <button type="button" className="secondary" disabled={busy || checkingPermission !== null}
@@ -863,8 +812,6 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
         </article>;
       })}
     </>}
-    {details && <TaskDetails key={details.id} task={details} tags={tags} user={user} directory={directory}
-      mutate={mutate} busy={busy} error={error} initialSection={detailSection} onClose={closeDetails} onOpenTask={open} />}
     {deleteTask && <ConfirmDialog title="Удаление задачи" message={'Удалить задачу «' + deleteTask.name + '»? Это действие нельзя отменить.'} onClose={() => setDeleteTask(null)} onConfirm={async () => { await api('/tasks/' + deleteTask.id, 'DELETE'); if (details?.id === deleteTask.id) closeDetails(); load().catch(err => setError(err.message)); }} />}
     {linkTask && <LinkDialog task={linkTask} allTasks={allTasks} user={user}
       onClose={() => { setLinkTask(null); load().catch(err => setError(err.message)); }} onLinked={refreshAfterLink} />}
