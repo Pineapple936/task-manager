@@ -19,7 +19,7 @@ import com.team.task_manager.service.algorithm.AlgorithmResult;
 import com.team.task_manager.service.algorithm.AlgorithmTimer;
 import com.team.task_manager.service.algorithm.graph.AdjacencyMatrixGraph;
 import com.team.task_manager.service.algorithm.tree.BinarySearchTree;
-import com.team.task_manager.service.algorithm.tree.TaskPrefixTree;
+import com.team.task_manager.service.algorithm.search.KMPMatcher;
 import com.team.task_manager.service.tag.TagService;
 import com.team.task_manager.service.task.entity.filter.TaskFilterCriteria;
 import com.team.task_manager.service.task.entity.sort.SortAlgorithm;
@@ -510,21 +510,16 @@ public class TaskService {
     }
 
     @Transactional(readOnly = true)
-    public AlgorithmResult<List<TaskDto>> searchTasksByName(
+    public List<TaskDto> searchTasks(
             Long userId,
-            String name
+            String query
     ) {
-        if (name == null || name.isBlank()) {
-            return AlgorithmTimer.measure(List::of);
-        }
-
         List<TaskDto> tasks = taskRepository.findAllByUserId(userId);
-        return AlgorithmTimer.measure(() -> {
-            TaskPrefixTree prefixTree = new TaskPrefixTree();
-            for (TaskDto task : tasks) {
-                prefixTree.insert(task);
-            }
-            return prefixTree.search(name);
-        });
+
+        KMPMatcher matcher = new KMPMatcher(query);
+
+        return tasks.stream()
+                .filter(task -> matcher.contains(task.name()))
+                .toList();
     }
 }

@@ -16,6 +16,7 @@ import com.team.task_manager.service.task.TaskService;
 import com.team.task_manager.service.task.entity.sort.TopNAlgorithm;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -340,12 +341,16 @@ public class TaskController {
     }
 
     @GetMapping("/search")
-    public AlgorithmResponse<List<TaskListItemResponse>> searchTasks(
+    public List<TaskListItemResponse> searchTasks(
             @AuthenticationPrincipal
             AuthenticatedUser user,
             @RequestParam
-            String name
+            @NotBlank
+            String query
     ) {
-        return taskMapper.toListResponse(taskService.searchTasksByName(user.id(), name));
+        return taskService.searchTasks(user.id(), query)
+                .stream()
+                .map(taskMapper::toListItemResponse)
+                .toList();
     }
 }

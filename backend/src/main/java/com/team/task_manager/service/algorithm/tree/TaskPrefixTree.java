@@ -1,5 +1,4 @@
 package com.team.task_manager.service.algorithm.tree;
-
 import com.team.task_manager.repository.task.entity.TaskDto;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -37,15 +36,19 @@ public class TaskPrefixTree {
                 continue;
             }
 
-            Node current = root;
+            for (int i = 0; i < word.length(); i++) {
+                Node current = root;
 
-            for (char ch : word.toCharArray()) {
-                current.children.putIfAbsent(ch, new Node());
-                current = current.children.get(ch);
+                String suffix = word.substring(i);
+
+                for (char ch : suffix.toCharArray()) {
+                    current.children.putIfAbsent(ch, new Node());
+                    current = current.children.get(ch);
+                }
+
+                current.isEndOfWord = true;
+                current.tasks.putIfAbsent(task.id(), task);
             }
-
-            current.isEndOfWord = true;
-            current.tasks.putIfAbsent(task.id(), task);
         }
     }
 

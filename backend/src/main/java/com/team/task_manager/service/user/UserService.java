@@ -5,6 +5,7 @@ import com.team.task_manager.controller.error.exception.user.UserNotFoundExcepti
 import com.team.task_manager.repository.user.entity.UserDto;
 import com.team.task_manager.service.security.auth.AuthService;
 import com.team.task_manager.service.security.auth.entity.CredentialsDto;
+import com.team.task_manager.service.algorithm.search.KMPMatcher;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -46,5 +47,18 @@ public class UserService {
             Long userId
     ) {
         userRepository.deleteById(userId);
+    }
+
+    @Transactional(readOnly = true)
+    public List<UserDto> searchUsers(
+            String query
+    ) {
+        List<UserDto> allUsers = userRepository.findAll();
+
+        KMPMatcher matcher = new KMPMatcher(query);
+
+        return allUsers.stream()
+                .filter(user -> matcher.contains(user.username()))
+                .toList();
     }
 }
