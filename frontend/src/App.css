@@ -417,3 +417,18 @@ button.read-action { color: #652143; }
 .task-card .task-name, .record-name, .tag { overflow-wrap:anywhere; }
 @media (max-width:540px) { .task-filter-grid { grid-template-columns:1fr; } .task-tools-actions { width:100%; } .task-tools-actions > * { flex:1 1 100%; } .task-tools-actions .import-control button { width:100%; } .ranking-list > li { gap:8px; padding:10px; } }
 
+
+/* Поиск на всю ширину, фильтры и сортировка ниже. */
+.task-search { display:grid; gap:8px; min-width:0; }
+.task-search h2 { font-size:18px; }
+.task-search-field { position:relative; }
+.task-search-field svg { position:absolute; left:15px; top:50%; transform:translateY(-50%); width:21px; height:21px; color:#82536e; pointer-events:none; }
+.task-search-field input { width:100%; min-width:0; min-height:50px; padding-left:46px; background:#fffafd; }
+.task-search-info { color:#72596a; min-height:22px; }
+.task-tools-grid.task-tools-controls { grid-template-columns:minmax(0, 2fr) minmax(0, 1fr); align-items:stretch; gap:14px; }
+.task-tools-controls .task-tool { background:#fffafd; padding:16px; }
+.task-tools-controls .task-filter-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.task-tools-controls .task-filter-grid label:nth-last-child(-n+2) { grid-column:auto; }
+@media (max-width:850px) { .task-tools-controls .task-filter-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media (max-width:650px) { .task-tools-grid.task-tools-controls { grid-template-columns:1fr; } }
+@media (max-width:420px) { .task-tools-controls .task-filter-grid { grid-template-columns:1fr; } }

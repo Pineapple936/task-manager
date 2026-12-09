@@ -859,15 +859,16 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
             <button type="button" onClick={() => setEditor({ task: null })}>+ Новая задача</button>
           </div>
         </div>
-        <div className="task-tools-grid">
-          <section className="task-tool" aria-labelledby="search-heading">
-            <h2 id="search-heading">Поиск</h2>
-            <input type="search" aria-label="Поиск по названию" placeholder="Название задачи"
-              value={query} onChange={event => { if (event.target.value === query) return; loadController.current?.abort(); requestNumber.current += 1; setListLoading(true); setQuery(event.target.value); }} />
-            {listLoading && <small role="status">Поиск и загрузка…</small>}
+        <section className="task-search" aria-labelledby="search-heading">
+            <h2 id="search-heading">Поиск задач</h2>
+            <div className="task-search-field"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.5 4.5"/></svg>
+            <input type="search" aria-label="Поиск по названию" placeholder="Введите название задачи…"
+              value={query} onChange={event => { if (event.target.value === query) return; loadController.current?.abort(); requestNumber.current += 1; setListLoading(true); setQuery(event.target.value); }} /></div>
+            <div className="task-search-info"><small>{listLoading ? 'Поиск и загрузка…' : `Найдено: ${tasks.length} из ${allTasks.length}`}</small></div>
           </section>
+        <div className="task-tools-grid task-tools-controls">
           <section className="task-tool" aria-labelledby="filters-heading">
-            <h2 id="filters-heading">Фильтрация</h2>
+            <h2 id="filters-heading">Фильтры</h2>
             <div className="task-filter-grid">
               <label>Статус
                 <select value={status} onChange={event => setStatus(event.target.value)}>
@@ -891,14 +892,14 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
           </section>
           <section className="task-tool" aria-labelledby="sort-heading">
             <h2 id="sort-heading">Сортировка</h2>
-            <select aria-label="Поле сортировки" value={sort} onChange={event => setSort(event.target.value)}>
+            <label>Сортировать по<select aria-label="Поле сортировки" value={sort} onChange={event => setSort(event.target.value)}>
               <option value="">Без сортировки</option>
               <option value="PRIORITY">По приоритету</option>
               <option value="DEADLINE">По сроку</option>
               <option value="NAME">По названию</option>
               <option value="CREATED_AT">По дате создания</option>
               <option value="TAGS">По тегам</option>
-            </select>
+            </select></label>
             {sort && <label>Направление<select value={direction} onChange={event => setDirection(event.target.value)}><option value="ASC">По возрастанию</option><option value="DESC">По убыванию</option></select></label>}
             {serverSortFields.has(sort) && adminUserId != null && <label>Алгоритм
               <select value={sortAlgorithm} onChange={event => setSortAlgorithm(event.target.value)}>
