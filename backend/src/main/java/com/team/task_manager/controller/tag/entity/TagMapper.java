@@ -15,7 +15,8 @@ public class TagMapper {
     ) {
         return new TagResponse(
                 tag.id(),
-                tag.name()
+                tag.name(),
+                tag.ownerUserId()
         );
     }
 
@@ -26,7 +27,8 @@ public class TagMapper {
                 .map(
                         tag -> new TagResponse(
                                 tag.id(),
-                                tag.name()
+                                tag.name(),
+                                tag.ownerUserId()
                         )
                 )
                 .toList();

@@ -100,33 +100,13 @@ class TaskPlanningTest {
         verifyNoInteractions(taskSorter);
     }
 
-    // Проверяет одинаковый порядок Top N для дерева и трёх сортировок
+    // Проверяет одинаковый порядок Top N без учёта длительности для всех алгоритмов
     @Test
     void allTopNAlgorithmsUseSameOrder() {
         OffsetDateTime deadline = OffsetDateTime.parse("2026-12-10T12:00:00Z");
         TaskDto withoutDeadline = task(1L, 5);
-        TaskDto withDeadline = new TaskDto(
-                2L,
-                10L,
-                "Task",
-                "",
-                5,
-                TaskStatus.planned,
-                deadline,
-                null,
-                null
-        );
-        TaskDto sameDeadline = new TaskDto(
-                3L,
-                10L,
-                "Task",
-                "",
-                5,
-                TaskStatus.planned,
-                deadline,
-                null,
-                null
-        );
+        TaskDto withDeadline = task(2L, 5, deadline, 120);
+        TaskDto sameDeadline = task(3L, 5, deadline, 15);
         when(repository.findAllByUserId(10L))
                 .thenReturn(List.of(withoutDeadline, sameDeadline, withDeadline));
         List<TaskDto> expected = List.of(withDeadline, sameDeadline, withoutDeadline);
@@ -145,6 +125,86 @@ class TaskPlanningTest {
         );
         assertEquals(
                 expected, service.getTopNPriorityTasks(10L, 10, TopNAlgorithm.INSERTION)
+                        .result()
+        );
+    }
+
+    // Проверяет длительность, null и ID для всех задач и выбранного набора
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void recommendationsOrderByDurationAndId(
+            boolean selectedTasksOnly
+    ) {
+        TaskDto unestimated = task(1L, 5);
+        TaskDto longTask = task(2L, 5, null, 120);
+        TaskDto shortTask = task(3L, 5, null, 15);
+        TaskDto sameDuration = task(4L, 5, null, 15);
+        TaskDto alsoUnestimated = task(5L, 5);
+        TaskDto unselected = task(6L, 5, null, 60);
+        when(repository.findAllByUserId(10L)).thenReturn(
+                List.of(alsoUnestimated, sameDuration, unselected, longTask, unestimated, shortTask)
+        );
+        List<Long> taskIds = selectedTasksOnly ? List.of(5L, 4L, 3L, 2L, 1L, 5L, 999L) : null;
+        List<TaskDto> expected = selectedTasksOnly
+                ? List.of(shortTask, sameDuration, longTask, unestimated, alsoUnestimated)
+                : List.of(
+                        shortTask, sameDuration, unselected, longTask, unestimated, alsoUnestimated
+                );
+
+        var result = service.getRecommendedOrder(10L, taskIds);
+
+        assertEquals(expected, result.result());
+        assertTrue(result.executionTimeMs() >= 0);
+    }
+
+    // Проверяет, что приоритет и дедлайн важнее длительности
+    @Test
+    void recommendationsComparePriorityAndDeadlineBeforeDuration() {
+        OffsetDateTime deadline = OffsetDateTime.parse("2026-12-10T12:00:00Z");
+        TaskDto highPriority = task(1L, 10);
+        TaskDto laterUnestimated = task(2L, 5, deadline.plusDays(1), null);
+        TaskDto laterShort = task(3L, 5, deadline.plusDays(1), 15);
+        TaskDto earlierLong = task(4L, 5, deadline, 120);
+        TaskDto withoutDeadline = task(5L, 5, null, 1);
+        TaskDto lowPriority = task(6L, 1, deadline, 1);
+        when(repository.findAllByUserId(10L)).thenReturn(
+                List.of(
+                        lowPriority, withoutDeadline, laterUnestimated, laterShort, earlierLong,
+                        highPriority
+                )
+        );
+
+        assertEquals(
+                List.of(
+                        highPriority, earlierLong, laterShort, laterUnestimated, withoutDeadline,
+                        lowPriority
+                ),
+                service.getRecommendedOrder(10L, null)
+                        .result()
+        );
+    }
+
+    // Проверяет зависимости и выбор короткой задачи сразу после её разблокировки
+    @Test
+    void recommendationsChooseShorterTaskAfterItsDependency() {
+        TaskDto longIndependent = task(1L, 5, null, 240);
+        TaskDto dependency = task(4L, 5, null, 90);
+        TaskDto dependent = task(2L, 5, null, 1).withDependencies(
+                List.of(
+                        new TaskDependencyDto(
+                                dependency.id(),
+                                "Dependency",
+                                TaskStatus.planned
+                        )
+                )
+        );
+        TaskDto shortIndependent = task(3L, 5, null, 15);
+        when(repository.findAllByUserId(10L))
+                .thenReturn(List.of(dependent, longIndependent, dependency, shortIndependent));
+
+        assertEquals(
+                List.of(shortIndependent, dependency, dependent, longIndependent),
+                service.getRecommendedOrder(10L, null)
                         .result()
         );
     }
@@ -221,7 +281,7 @@ class TaskPlanningTest {
     // Проверяет блокировку задачи и её потомка скрытой невыполненной зависимостью
     @Test
     void hiddenUnfinishedDependencyBlocksTaskAndItsDependent() {
-        TaskDto blocked = task(1L, 10).withDependencies(
+        TaskDto blocked = task(1L, 10, null, 1).withDependencies(
                 List.of(
                         new TaskDependencyDto(
                                 999L,
@@ -352,7 +412,7 @@ class TaskPlanningTest {
     @Test
     void unselectedUnfinishedDependencyBlocksSelectedChain() {
         TaskDto dependency = task(1L, 1);
-        TaskDto blocked = task(2L, 10).withDependencies(
+        TaskDto blocked = task(2L, 10, null, 1).withDependencies(
                 List.of(
                         new TaskDependencyDto(
                                 1L,
@@ -444,6 +504,15 @@ class TaskPlanningTest {
             Long id,
             int priority
     ) {
+        return task(id, priority, null, null);
+    }
+
+    private static TaskDto task(
+            Long id,
+            int priority,
+            OffsetDateTime deadline,
+            Integer estimatedDurationMinutes
+    ) {
         return new TaskDto(
                 id,
                 10L,
@@ -451,9 +520,12 @@ class TaskPlanningTest {
                 "",
                 priority,
                 TaskStatus.planned,
+                deadline,
+                estimatedDurationMinutes,
                 null,
                 null,
-                null
+                List.of(),
+                List.of()
         );
     }
 }

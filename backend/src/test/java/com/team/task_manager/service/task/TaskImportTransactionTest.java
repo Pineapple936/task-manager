@@ -62,7 +62,8 @@ class TaskImportTransactionTest {
                         "Первая",
                         null,
                         0,
-                        null
+                        null,
+                        90
                 )
         );
         var second = taskMapper.toCreateDto(
@@ -70,6 +71,7 @@ class TaskImportTransactionTest {
                         "Вторая",
                         null,
                         10,
+                        null,
                         null
                 )
         );
@@ -79,6 +81,10 @@ class TaskImportTransactionTest {
                 .where(TASKS.CREATED_BY_USER_ID.eq(userId))
                 .fetch();
         assertEquals(2, tasks.size());
+        assertEquals(90, tasks.stream().filter(task -> task.getName().equals("Первая"))
+                .findFirst().orElseThrow().getEstimatedDurationMinutes());
+        assertNull(tasks.stream().filter(task -> task.getName().equals("Вторая"))
+                .findFirst().orElseThrow().getEstimatedDurationMinutes());
         assertTrue(
                 tasks.stream()
                         .allMatch(task -> task.getStatus() == TaskStatus.planned)
@@ -99,6 +105,7 @@ class TaskImportTransactionTest {
                         "Первая",
                         null,
                         1,
+                        null,
                         null
                 )
         );
@@ -107,6 +114,7 @@ class TaskImportTransactionTest {
                         "Вторая",
                         null,
                         11,
+                        null,
                         null
                 )
         );
@@ -128,6 +136,7 @@ class TaskImportTransactionTest {
                         "Первая",
                         null,
                         1,
+                        null,
                         null
                 )
         );
@@ -136,6 +145,7 @@ class TaskImportTransactionTest {
                         "Вторая",
                         null,
                         2,
+                        null,
                         null
                 )
         );

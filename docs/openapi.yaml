@@ -165,15 +165,16 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
-  /admin/users/search:
+  /users/search:
     get:
       summary: Найти пользователей по подстроке логина
       description: |
-        Доступно только ADMIN. Поиск по всем пользователям через алгоритм Кнута — Морриса — Пратта
+        Доступно любому авторизованному пользователю, включая ADMIN.
+        Поиск по всем пользователям через алгоритм Кнута — Морриса — Пратта
         без учёта регистра. Запрос используется как единая подстрока, пробелы в нём значимы.
-        При отсутствии совпадений возвращается пустой массив. Пароли и их хеши не возвращаются.
+        При отсутствии совпадений возвращается пустой массив. Ответ содержит только ID и логин.
         Отсутствующий, пустой или состоящий только из пробелов запрос отклоняется с 400.
-      operationId: searchAdminUsers
+      operationId: searchUsers
       parameters:
         - name: query
           in: query
@@ -192,13 +193,11 @@ paths:
               schema:
                 type: array
                 items:
-                  $ref: '#/components/schemas/UserResponse'
+                  $ref: '#/components/schemas/UserSearchResponse'
         '400':
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
   /admin/users/{userId}:
     delete:
       summary: Удалить пользователя
@@ -234,14 +233,25 @@ paths:
         userId выбирает задачи, в которых пользователь участвует с любой ролью: owner, editor или viewer.
         Для выбора своих задач администратор передаёт собственный userId.
         Для отсутствующего пользователя возвращается пустой список.
+        Необязательный query ищет единую подстроку названия через КМП без учёта регистра.
+        Отсутствующий, пустой или пробельный query не ограничивает список.
+        Поиск совмещается с остальными фильтрами и выбранной сортировкой.
         Остальные фильтры, поля сортировки и формат ответа совпадают с GET /tasks.
         Алгоритм выбирается параметром algorithm: MERGE, QUICK или INSERTION, по умолчанию MERGE.
         Без sortBy сортировка алгоритмом не выполняется.
-        executionTimeMs включает фильтрацию в памяти и запрошенную сортировку.
+        executionTimeMs включает фильтрацию в памяти, построение КМП и поиск при непустом query,
+        а также запрошенную сортировку.
         SQL-выборка, в том числе фильтр по участнику, и сборка ответа в замер не входят.
       operationId: getAdminTasks
       parameters:
         - $ref: '#/components/parameters/UserIdFilter'
+        - name: query
+          in: query
+          required: false
+          description: Подстрока названия без учёта регистра; пустое или пробельное значение не ограничивает список
+          schema:
+            type: string
+          example: отчёт
         - $ref: '#/components/parameters/StatusFilter'
         - $ref: '#/components/parameters/PriorityFilter'
         - $ref: '#/components/parameters/DeadlineFromFilter'
@@ -516,7 +526,9 @@ paths:
         Повторяющиеся ID не создают дубликатов; отсутствующие и недоступные пользователю задачи игнорируются.
         Зависимости располагаются раньше зависящих от них задач; выполненные зависимости уже считаются удовлетворёнными.
         Среди задач, которые можно добавить в план, сначала выбирается задача с большим приоритетом,
-        затем с более ранним дедлайном (без дедлайна — в конце), затем с меньшим ID.
+        затем с более ранним дедлайном (без дедлайна — в конце), затем с меньшей длительностью
+        estimatedDurationMinutes (без оценки — после оценённых при равенстве предыдущих критериев).
+        При равенстве всех этих критериев первой идёт задача с меньшим ID.
         Задачи с невыполненными зависимостями вне выбранного набора (в том числе недоступными пользователю)
         и все зависящие от них задачи исключаются. Задачи вне списка автоматически не добавляются.
         Положение в плане не означает возможность немедленно завершить задачу: её зависимости должны быть выполнены.
@@ -601,8 +613,11 @@ paths:
         JSON — непустой массив объектов с полями CreateTaskRequest.
         CSV — UTF-8 (допускается BOM), разделитель запятая, обязательные заголовки
         name,description,priority,deadline. Пустые необязательные поля CSV означают null.
+        Допускается необязательная колонка estimatedDurationMinutes в любом порядке.
+        Старые файлы без оценки длительности поддерживаются; оценка будет null.
         Поддерживаются кавычки, запятые и переносы строк внутри полей CSV.
         Приоритет от 0 до 10. Дедлайн — ISO 8601 с часовым поясом или null.
+        estimatedDurationMinutes — положительное целое число минут или null.
         Формат определяется по расширению .csv/.json и проверяется при разборе.
         Сообщение об ошибках аннотаций содержит поля и индексы JSON с нуля (JSON[1]) или физические строки начала записей CSV
         с единицы (CSV, строка 3).
@@ -936,6 +951,7 @@ paths:
         Совпадение с названием общего тега или тега другого пользователя разрешено.
         Тег не виден другим пользователям, пока не назначен доступной им совместной задаче.
         Администратору тег доступен в полном каталоге GET /admin/tags.
+        Ответ содержит id, name и ownerUserId текущего пользователя, без логина владельца.
       operationId: createTag
       requestBody:
         required: true
@@ -969,7 +985,10 @@ paths:
         Каждый тег возвращается один раз, даже если он прикреплён к нескольким доступным задачам.
         Чужой тег исчезает из видимых, если больше не прикреплён ни к одной доступной задаче.
         Эти правила действуют и для администратора; полный каталог доступен через GET /admin/tags.
-        Возвращает только id и name. Одноимённые теги различаются по id.
+        Возвращает id, name и ownerUserId без логина владельца. Одноимённые теги различаются по id.
+        ownerUserId равен null для общего тега. Переименовывать и удалять сам тег можно,
+        только если ownerUserId совпадает с ID текущего пользователя, включая администратора.
+        Снятие тега с задачи регулируется правами на задачу, а не владением тегом.
       operationId: getTags
       parameters:
         - name: scope
@@ -1297,7 +1316,7 @@ components:
     Tag:
       type: object
       additionalProperties: false
-      required: [id, name]
+      required: [id, name, ownerUserId]
       properties:
         id:
           type: integer
@@ -1307,6 +1326,12 @@ components:
           type: string
           maxLength: 50
           example: Работа
+        ownerUserId:
+          type: integer
+          format: int64
+          nullable: true
+          description: ID владельца личного тега; null для общего. Изменять и удалять сам тег может только его владелец
+          example: 2
     TagWithOwner:
       type: object
       additionalProperties: false
@@ -1379,6 +1404,18 @@ components:
           example: egor
         role:
           $ref: '#/components/schemas/UserRole'
+    UserSearchResponse:
+      type: object
+      additionalProperties: false
+      required: [id, username]
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 1
+        username:
+          type: string
+          example: egor
     UserRole:
       type: string
       description: Системная роль пользователя, независимая от роли участника задачи
@@ -1417,14 +1454,55 @@ components:
         result: []
         executionTimeMs: 1.42
     TaskListItem:
+      description: |
+        Компактная задача для списка с владельцем, ролью текущего пользователя и числом участников.
+        Эти поля возвращаются во всех списках: обычном, административном, поиске, Top N и рекомендациях.
+        Данные участников загружаются пакетно вне замера executionTimeMs.
+      allOf:
+        - $ref: '#/components/schemas/TaskBase'
+        - type: object
+          required: [owner, currentUserRole, memberCount]
+          properties:
+            owner:
+              $ref: '#/components/schemas/TaskOwner'
+            currentUserRole:
+              type: string
+              nullable: true
+              enum: [owner, editor, viewer, null]
+              description: |
+                Роль авторизованного пользователя в задаче, а не пользователя из фильтра userId.
+                null, если администратор не является участником задачи.
+              example: editor
+            memberCount:
+              type: integer
+              minimum: 0
+              description: Общее число участников задачи, включая владельца
+              example: 3
+    TaskOwner:
       type: object
-      description: Компактная задача для отрисовки списка без текста заметки.
+      nullable: true
+      additionalProperties: false
+      required: [id, username]
+      description: Пользователь с ролью owner в задаче; null, если участник с такой ролью отсутствует
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 2
+        username:
+          type: string
+          maxLength: 50
+          example: stepa
+    TaskBase:
+      type: object
+      description: Общие поля списочного и подробного представлений задачи
       required:
         - id
         - name
         - priority
         - status
         - deadline
+        - estimatedDurationMinutes
         - createdAt
         - dependencies
         - tags
@@ -1450,6 +1528,8 @@ components:
           nullable: true
           format: date-time
           example: '2026-11-15T18:00:00Z'
+        estimatedDurationMinutes:
+          $ref: '#/components/schemas/EstimatedDurationMinutes'
         createdAt:
           type: string
           format: date-time
@@ -1535,7 +1615,7 @@ components:
     TaskDetails:
       description: Полная задача с текстом заметки.
       allOf:
-        - $ref: '#/components/schemas/TaskListItem'
+        - $ref: '#/components/schemas/TaskBase'
         - type: object
           required: [description, members]
           properties:
@@ -1586,6 +1666,17 @@ components:
           type: string
           enum: [editor, viewer]
           example: viewer
+    EstimatedDurationMinutes:
+      type: integer
+      format: int32
+      nullable: true
+      minimum: 1
+      maximum: 2147483647
+      description: |
+        Предполагаемая длительность в целых минутах. null означает, что задача не оценена.
+        Поле необязательное при создании. В PATCH пропуск поля сохраняет текущую оценку,
+        число заменяет её, а явный null очищает. Дробные JSON-числа не принимаются.
+      example: 90
     CreateTaskRequest:
       type: object
       additionalProperties: false
@@ -1614,6 +1705,8 @@ components:
           nullable: true
           format: date-time
           example: '2026-11-15T18:00:00Z'
+        estimatedDurationMinutes:
+          $ref: '#/components/schemas/EstimatedDurationMinutes'
     CreateAdminTaskRequest:
       type: object
       additionalProperties: false
@@ -1645,6 +1738,8 @@ components:
           nullable: true
           format: date-time
           example: '2026-12-10T12:00:00Z'
+        estimatedDurationMinutes:
+          $ref: '#/components/schemas/EstimatedDurationMinutes'
     UpdateTaskRequest:
       type: object
       additionalProperties: false
@@ -1674,6 +1769,8 @@ components:
           format: date-time
           description: Передайте null, чтобы удалить срок задачи
           example: '2026-11-20T18:00:00Z'
+        estimatedDurationMinutes:
+          $ref: '#/components/schemas/EstimatedDurationMinutes'
     ErrorResponse:
       type: object
       additionalProperties: false

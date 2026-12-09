@@ -7,16 +7,68 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.team.task_manager.controller.task.entity.request.CreateTaskRequest;
 import com.team.task_manager.controller.task.entity.request.UpdateTaskRequest;
 import com.team.task_manager.jooq.generated.enums.TaskStatus;
+import com.team.task_manager.jooq.generated.enums.TaskMemberRole;
 import com.team.task_manager.repository.tag.entity.TagDto;
 import com.team.task_manager.repository.task.entity.TaskDependencyDto;
 import com.team.task_manager.repository.task.entity.TaskDto;
+import com.team.task_manager.repository.task.entity.TaskMemberDto;
 import com.team.task_manager.repository.task.entity.TaskUpdateDto;
 import java.time.OffsetDateTime;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.openapitools.jackson.nullable.JsonNullable;
 
 class TaskMapperTest {
     private final TaskMapper mapper = new TaskMapper();
+
+    // Проверяет владельца по роли участника, а не по автору, и null для роли
+    // постороннего админа
+    @Test
+    void mapsOwnerFromMembershipInsteadOfCreator() {
+        TaskDto task = new TaskDto(
+                1L,
+                99L,
+                "Task",
+                "",
+                5,
+                TaskStatus.planned,
+                null,
+                null,
+                null
+        );
+        var members = java.util.List.of(
+                new TaskMemberDto(
+                        1L,
+                        2L,
+                        "owner",
+                        TaskMemberRole.owner
+                ),
+                new TaskMemberDto(
+                        1L,
+                        3L,
+                        "editor",
+                        TaskMemberRole.editor
+                )
+        );
+
+        var response = mapper.toListItemResponse(task, members, 3L);
+        assertEquals(
+                2L, response.owner()
+                        .id()
+        );
+        assertEquals(
+                "owner", response.owner()
+                        .username()
+        );
+        assertEquals(TaskMemberApiRole.editor, response.currentUserRole());
+        assertEquals(2, response.memberCount());
+        assertNull(
+                mapper.toListItemResponse(task, members, 99L)
+                        .currentUserRole()
+        );
+    }
 
     // Проверяет преобразование статуса API в статус БД
     @Test
@@ -26,6 +78,7 @@ class TaskMapperTest {
                 JsonNullable.undefined(),
                 JsonNullable.undefined(),
                 JsonNullable.of(TaskApiStatus.started),
+                JsonNullable.undefined(),
                 JsonNullable.undefined()
         );
 
@@ -43,7 +96,8 @@ class TaskMapperTest {
                 JsonNullable.undefined(),
                 JsonNullable.undefined(),
                 JsonNullable.undefined(),
-                JsonNullable.of(deadline)
+                JsonNullable.of(deadline),
+                JsonNullable.undefined()
         );
 
         TaskUpdateDto update = mapper.toUpdateDto(request);
@@ -60,7 +114,8 @@ class TaskMapperTest {
                 JsonNullable.undefined(),
                 JsonNullable.undefined(),
                 JsonNullable.undefined(),
-                JsonNullable.of(null)
+                JsonNullable.of(null),
+                JsonNullable.undefined()
         );
 
         TaskUpdateDto update = mapper.toUpdateDto(request);
@@ -98,6 +153,7 @@ class TaskMapperTest {
                         "Task",
                         null,
                         5,
+                        null,
                         null
                 )
         );
@@ -146,9 +202,14 @@ class TaskMapperTest {
         );
     }
 
-    // Проверяет перенос простых тегов в ответы задачи и списка
-    @Test
-    void mapsTaskTagsToApiResponse() {
+    // Проверяет владельца своего, чужого и общего тега в подробностях и списке
+    // задач
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(longs = {2, 3})
+    void mapsTaskTagsToApiResponse(
+            Long ownerUserId
+    ) {
         TaskDto task = new TaskDto(
                 1L,
                 2L,
@@ -157,18 +218,26 @@ class TaskMapperTest {
                 5,
                 TaskStatus.planned,
                 null,
+                null,
                 OffsetDateTime.parse("2026-12-01T12:00:00Z"),
                 OffsetDateTime.parse("2026-12-01T12:00:00Z"),
                 java.util.List.of(),
                 java.util.List.of(
                         new TagDto(
                                 4L,
-                                "Важное"
+                                "Важное",
+                                ownerUserId
                         )
                 )
         );
 
         var response = mapper.toDetailsResponse(task);
+
+        assertEquals(
+                ownerUserId, response.tags()
+                        .getFirst()
+                        .ownerUserId()
+        );
 
         assertEquals(
                 1, response.tags()
@@ -185,7 +254,7 @@ class TaskMapperTest {
                         .name()
         );
         assertEquals(
-                response.tags(), mapper.toListItemResponse(task)
+                response.tags(), mapper.toListItemResponse(task, java.util.List.of(), 2L)
                         .tags()
         );
     }

@@ -158,6 +158,20 @@ class TaskImportControllerTest {
         verifyNoInteractions(taskService);
     }
 
+    // Проверяет отказ от всего импорта при неверной длительности одной задачи
+    @Test
+    void rejectsEntireImportWhenEstimatedDurationIsInvalid() throws Exception {
+        mvc.perform(multipart("/tasks/import").file(file("tasks.json", """
+                [{"name":"Первая","priority":5,"estimatedDurationMinutes":90},
+                 {"name":"Вторая","priority":5,"estimatedDurationMinutes":0}]
+                """)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("IMPORT_VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.message").value(containsString("JSON[1]")))
+                .andExpect(jsonPath("$.message").value(containsString("estimatedDurationMinutes")));
+        verifyNoInteractions(taskService);
+    }
+
     private static MockMultipartFile file(
             String filename,
             String content

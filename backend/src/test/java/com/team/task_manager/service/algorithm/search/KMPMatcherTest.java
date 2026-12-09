@@ -5,17 +5,23 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class KMPMatcherTest {
     // Проверяет поиск в начале, середине и конце названия без учёта регистра
     @ParameterizedTest
-    @ValueSource(strings = {"Подготовить", "чёт", "ОТЧЁТ", "Подготовить отчёт"})
+    @CsvSource(
+        {"Подготовить, Подготовить отчёт", "чёт, Подготовить отчёт", "ОТЧЁТ, Подготовить отчёт",
+                "Подготовить отчёт, Подготовить отчёт", "ест, тест 1", "ЕСТ, ТЕСТ 1",
+                "ест 1, тест 1"}
+    )
     void findsSubstringIgnoringCase(
-            String query
+            String query,
+            String title
     ) {
-        assertTrue(new KMPMatcher(query).contains("Подготовить отчёт"));
+        assertTrue(new KMPMatcher(query).contains(title));
     }
 
     // Проверяет переходы по префиксам при повторяющихся символах

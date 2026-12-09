@@ -25,14 +25,60 @@ class TaskImportReaderTest {
         FACTORY.close();
     }
 
+    // Проверяет импорт JSON с оценкой длительности в минутах
+    @Test
+    void readsJsonWithEstimatedDuration() {
+        var tasks = reader.read(file("tasks.json", """
+                [{"name":"Отчёт","priority":5,"estimatedDurationMinutes":90}]
+                """));
+
+        assertEquals(1, tasks.size());
+        assertEquals(90, tasks.getFirst().estimatedDurationMinutes());
+    }
+
+    // Проверяет CSV с необязательной колонкой длительности и пустой оценкой
+    @Test
+    void readsCsvWithEstimatedDuration() {
+        var tasks = reader.read(file("tasks.csv", """
+                estimatedDurationMinutes,name,description,priority,deadline
+                90,Отчёт,,5,
+                ,Проверка,,3,
+                """));
+
+        assertEquals(90, tasks.getFirst().estimatedDurationMinutes());
+        assertNull(tasks.getLast().estimatedDurationMinutes());
+    }
+
+    // Проверяет отказ при нулевой, отрицательной, дробной или слишком большой длительности
+    @Test
+    void rejectsInvalidEstimatedDurationInJsonAndCsv() {
+        for (String duration : new String[]{"0", "-1", "1.5", "2147483648", "\"abc\""}) {
+            var jsonError = assertThrows(TaskImportException.class,
+                    () -> reader.read(file("tasks.json", """
+                            [{"name":"Отчёт","priority":5,"estimatedDurationMinutes":%s}]
+                            """.formatted(duration))), duration);
+            assertTrue(jsonError.getMessage().contains("estimatedDurationMinutes"));
+
+            var csvError = assertThrows(TaskImportException.class,
+                    () -> reader.read(file("tasks.csv", """
+                            name,description,priority,deadline,estimatedDurationMinutes
+                            Отчёт,,5,,%s
+                            """.formatted(duration))), duration);
+            assertTrue(csvError.getMessage().contains("estimatedDurationMinutes"));
+            assertTrue(csvError.getMessage().contains("CSV, строка 2"));
+        }
+    }
+
     // Проверяет чтение JSON с пустыми полями и приоритетами 0 и 10
     @Test
     void readsJsonWithNullableFieldsAndPriorityBoundaries() {
         var tasks = reader.read(file("tasks.JSON", """
                 [{"name":"Отчёт","priority":0,"deadline":"2026-11-01T18:00:00+03:00"},
-                 {"name":"Проверка","description":null,"priority":10,"deadline":null}]
+                 {"name":"Проверка","description":null,"priority":10,"deadline":null,"estimatedDurationMinutes":null}]
                 """));
         assertEquals(2, tasks.size());
+        assertNull(tasks.getFirst().estimatedDurationMinutes());
+        assertNull(tasks.getLast().estimatedDurationMinutes());
         assertEquals(
                 "Отчёт", tasks.getFirst()
                         .name()
@@ -67,6 +113,7 @@ class TaskImportReaderTest {
                 Проверка,,2,
                 """));
         assertEquals(2, tasks.size());
+        assertNull(tasks.getFirst().estimatedDurationMinutes());
         assertEquals(
                 "Отчёт, итоговый", tasks.getFirst()
                         .name()

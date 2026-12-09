@@ -161,8 +161,11 @@ public class TaskService {
                         task.priority(),
                         task.status(),
                         task.deadline(),
+                        task.estimatedDurationMinutes(),
                         null,
-                        null
+                        null,
+                        List.of(),
+                        List.of()
                 )
         );
         taskMemberService.addOwner(createdTask.id(), userId);
@@ -466,6 +469,10 @@ public class TaskService {
         Comparator<TaskDto> bstComparator = Comparator
                 .comparing(TaskDto::priority, Comparator.nullsFirst(Comparator.naturalOrder()))
                 .thenComparing(TaskDto::deadline, Comparator.nullsFirst(Comparator.reverseOrder()))
+                .thenComparing(
+                        TaskDto::estimatedDurationMinutes,
+                        Comparator.nullsFirst(Comparator.reverseOrder())
+                )
                 .thenComparing(TaskDto::id, Comparator.nullsFirst(Comparator.reverseOrder()));
 
         BinarySearchTree<TaskDto> availableTasks = new BinarySearchTree<>(bstComparator);

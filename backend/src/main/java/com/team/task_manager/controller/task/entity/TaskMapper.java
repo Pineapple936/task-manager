@@ -10,6 +10,7 @@ import com.team.task_manager.controller.task.entity.response.TaskDependencyRespo
 import com.team.task_manager.controller.task.entity.response.TaskDetailsResponse;
 import com.team.task_manager.controller.task.entity.response.TaskListItemResponse;
 import com.team.task_manager.controller.task.entity.response.TaskMemberResponse;
+import com.team.task_manager.controller.task.entity.response.TaskOwnerResponse;
 import com.team.task_manager.jooq.generated.enums.TaskMemberRole;
 import com.team.task_manager.jooq.generated.enums.TaskStatus;
 import com.team.task_manager.repository.task.entity.TaskDto;
@@ -18,6 +19,7 @@ import com.team.task_manager.repository.task.entity.TaskUpdateDto;
 import com.team.task_manager.service.algorithm.AlgorithmResult;
 import com.team.task_manager.service.task.entity.filter.TaskFilterCriteria;
 import java.util.List;
+import java.util.Map;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -26,12 +28,20 @@ public class TaskMapper {
     public TaskFilterCriteria toFilterCriteria(
             TaskListRequest request
     ) {
+        return toFilterCriteria(request, null);
+    }
+
+    public TaskFilterCriteria toFilterCriteria(
+            TaskListRequest request,
+            String query
+    ) {
         return new TaskFilterCriteria(
                 toDatabaseStatus(request.status()),
                 request.priority(),
                 request.deadlineFrom(),
                 request.deadlineTo(),
-                request.tagIds()
+                request.tagIds(),
+                query
         );
     }
 
@@ -43,18 +53,26 @@ public class TaskMapper {
                         request.name(),
                         request.description(),
                         request.priority(),
-                        request.deadline()
+                        request.deadline(),
+                        request.estimatedDurationMinutes()
                 )
         );
     }
 
     public AlgorithmResponse<List<TaskListItemResponse>> toListResponse(
-            AlgorithmResult<List<TaskDto>> result
+            AlgorithmResult<List<TaskDto>> result,
+            Map<Long, List<TaskMemberDto>> membersByTask,
+            Long currentUserId
     ) {
         return new AlgorithmResponse<>(
                 result.result()
                         .stream()
-                        .map(this::toListItemResponse)
+                        .map(
+                                task -> toListItemResponse(
+                                        task, membersByTask.getOrDefault(task.id(), List.of()),
+                                        currentUserId
+                                )
+                        )
                         .toList(),
                 result.executionTimeMs()
         );
@@ -71,8 +89,11 @@ public class TaskMapper {
                 request.priority(),
                 TaskStatus.planned,
                 request.deadline(),
+                request.estimatedDurationMinutes(),
                 null,
-                null
+                null,
+                List.of(),
+                List.of()
         );
     }
 
@@ -93,12 +114,18 @@ public class TaskMapper {
                 request.deadline()
                         .orElse(null),
                 request.deadline()
+                        .isPresent(),
+                request.estimatedDurationMinutes()
+                        .orElse(null),
+                request.estimatedDurationMinutes()
                         .isPresent()
         );
     }
 
     public TaskListItemResponse toListItemResponse(
-            TaskDto task
+            TaskDto task,
+            List<TaskMemberDto> members,
+            Long currentUserId
     ) {
         return new TaskListItemResponse(
                 task.id(),
@@ -106,6 +133,7 @@ public class TaskMapper {
                 task.priority(),
                 toApiStatus(task.status()),
                 task.deadline(),
+                task.estimatedDurationMinutes(),
                 task.createdAt(),
                 task.dependencies()
                         .stream()
@@ -122,10 +150,35 @@ public class TaskMapper {
                         .map(
                                 tag -> new TagResponse(
                                         tag.id(),
-                                        tag.name()
+                                        tag.name(),
+                                        tag.ownerUserId()
                                 )
                         )
-                        .toList()
+                        .toList(),
+                members.stream()
+                        .filter(member -> member.role() == TaskMemberRole.owner)
+                        .map(
+                                member -> new TaskOwnerResponse(
+                                        member.userId(),
+                                        member.username()
+                                )
+                        )
+                        .findFirst()
+                        .orElse(null),
+                members.stream()
+                        .filter(
+                                member -> member.userId()
+                                        .equals(currentUserId)
+                        )
+                        .map(
+                                member -> TaskMemberApiRole.valueOf(
+                                        member.role()
+                                                .getLiteral()
+                                )
+                        )
+                        .findFirst()
+                        .orElse(null),
+                members.size()
         );
     }
 
@@ -145,6 +198,7 @@ public class TaskMapper {
                 task.priority(),
                 toApiStatus(task.status()),
                 task.deadline(),
+                task.estimatedDurationMinutes(),
                 task.createdAt(),
                 task.description(),
                 task.dependencies()
@@ -162,7 +216,8 @@ public class TaskMapper {
                         .map(
                                 tag -> new TagResponse(
                                         tag.id(),
-                                        tag.name()
+                                        tag.name(),
+                                        tag.ownerUserId()
                                 )
                         )
                         .toList(),

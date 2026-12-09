@@ -11,6 +11,7 @@ public record TaskDetailsResponse(
         Integer priority,
         TaskApiStatus status,
         OffsetDateTime deadline,
+        Integer estimatedDurationMinutes,
         OffsetDateTime createdAt,
         String description,
         List<TaskDependencyResponse> dependencies,

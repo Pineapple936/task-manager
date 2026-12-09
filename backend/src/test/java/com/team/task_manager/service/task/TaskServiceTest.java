@@ -63,6 +63,8 @@ class TaskServiceTest {
             null,
             null,
             null,
+            false,
+            null,
             false
     );
 
@@ -84,8 +86,11 @@ class TaskServiceTest {
                 5,
                 TaskStatus.planned,
                 null,
+                90,
                 null,
-                null
+                null,
+                List.of(),
+                List.of()
         );
         TaskDto expected = new TaskDto(
                 null,
@@ -95,8 +100,11 @@ class TaskServiceTest {
                 5,
                 TaskStatus.planned,
                 null,
+                90,
                 null,
-                null
+                null,
+                List.of(),
+                List.of()
         );
         when(repository.create(expected)).thenReturn(task);
 
@@ -263,6 +271,8 @@ class TaskServiceTest {
                 null,
                 TaskStatus.completed,
                 null,
+                false,
+                null,
                 false
         );
 
@@ -291,6 +301,8 @@ class TaskServiceTest {
                 null,
                 null,
                 TaskStatus.completed,
+                null,
+                false,
                 null,
                 false
         );
@@ -321,6 +333,8 @@ class TaskServiceTest {
                 null,
                 TaskStatus.completed,
                 null,
+                false,
+                null,
                 false
         );
         when(repository.update(20L, completion)).thenReturn(Optional.of(task));
@@ -340,6 +354,8 @@ class TaskServiceTest {
                 null,
                 null,
                 TaskStatus.completed,
+                null,
+                false,
                 null,
                 false
         );
@@ -382,7 +398,9 @@ class TaskServiceTest {
                 null,
                 null,
                 null,
-                true
+                true,
+                null,
+                false
         );
         when(repository.update(20L, clearDeadline)).thenReturn(Optional.of(task));
 

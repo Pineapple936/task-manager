@@ -4,6 +4,7 @@ import static com.team.task_manager.jooq.generated.Tables.TAGS;
 import static com.team.task_manager.jooq.generated.Tables.USERS;
 import static org.hamcrest.Matchers.hasItems;
 import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -92,6 +93,56 @@ class AdminTaskControllerTest {
         SecurityContextHolder.clearContext();
     }
 
+    // Проверяет владельца, свою роль и число участников во всех вариантах списка
+    // задач
+    @ParameterizedTest
+    @EnumSource(TaskMemberRole.class)
+    void listsOwnershipAndMembership(
+            TaskMemberRole role
+    ) throws Exception {
+        UserDto taskOwner = role == TaskMemberRole.owner ? owner : otherOwner;
+        TaskDto task = createTask(taskOwner, "Совместная задача", 5, null);
+        if (role != TaskMemberRole.owner) {
+            members.add(task.id(), owner.id(), role);
+        }
+        members.add(task.id(), admin.id(), TaskMemberRole.viewer);
+        int memberCount = role == TaskMemberRole.owner ? 2 : 3;
+
+        for (String url : List.of(
+                "/tasks", "/tasks/search?name=задача", "/tasks/top-priority", "/tasks/recommended"
+        )) {
+            mvc.perform(get(url).session(session(owner)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.result.length()").value(1))
+                    .andExpect(jsonPath("$.result[0].owner.id").value(taskOwner.id()))
+                    .andExpect(jsonPath("$.result[0].owner.username").value(taskOwner.username()))
+                    .andExpect(jsonPath("$.result[0].currentUserRole").value(role.getLiteral()))
+                    .andExpect(jsonPath("$.result[0].memberCount").value(memberCount))
+                    .andExpect(jsonPath("$.result[0].members").doesNotExist());
+        }
+        for (String url : List.of("/admin/tasks", "/admin/tasks/top-priority")) {
+            mvc.perform(
+                    get(url).session(adminSession)
+                            .param(
+                                    "userId", owner.id()
+                                            .toString()
+                            )
+            )
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.result[0].owner.id").value(taskOwner.id()))
+                    .andExpect(jsonPath("$.result[0].currentUserRole").value("viewer"))
+                    .andExpect(jsonPath("$.result[0].memberCount").value(memberCount));
+        }
+
+        members.delete(task.id(), admin.id());
+        mvc.perform(get("/admin/tasks").session(adminSession))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result[0].owner.username").value(taskOwner.username()))
+                .andExpect(jsonPath("$.result[0]", org.hamcrest.Matchers.hasKey("currentUserRole")))
+                .andExpect(jsonPath("$.result[0].currentUserRole").value(nullValue()))
+                .andExpect(jsonPath("$.result[0].memberCount").value(memberCount - 1));
+    }
+
     // Проверяет поиск подстроки только среди своих и доступных совместных задач
     @ParameterizedTest
     @EnumSource(
@@ -125,6 +176,76 @@ class AdminTaskControllerTest {
                 .andExpect(jsonPath("$.executionTimeMs").isNumber());
     }
 
+    // Проверяет поиск «ест» в названии «тест 1» с учётом доступа пользователя и
+    // администратора
+    @ParameterizedTest
+    @ValueSource(strings = {"ест", "ЕСТ"})
+    void findsSubstringInsideTaskName(
+            String query
+    ) throws Exception {
+        TaskDto own = createTask(owner, "тест 1", 5, null);
+        TaskDto shared = createTask(otherOwner, "ТЕСТ 2", 5, null);
+        TaskDto hidden = createTask(otherOwner, "тест 3", 5, null);
+        createTask(owner, "Другая задача", 5, null);
+        members.add(shared.id(), owner.id(), TaskMemberRole.viewer);
+
+        mvc.perform(
+                get("/tasks/search").param("name", query)
+                        .session(session(owner))
+        )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.length()").value(2))
+                .andExpect(
+                        jsonPath(
+                                "$.result[*].id", hasItems(
+                                        own.id()
+                                                .intValue(),
+                                        shared.id()
+                                                .intValue()
+                                )
+                        )
+                )
+                .andExpect(jsonPath("$.result[*].name", hasItems("тест 1", "ТЕСТ 2")));
+        mvc.perform(
+                get("/admin/tasks").param("query", query)
+                        .session(adminSession)
+        )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.length()").value(3))
+                .andExpect(
+                        jsonPath(
+                                "$.result[*].id", hasItems(
+                                        own.id()
+                                                .intValue(),
+                                        shared.id()
+                                                .intValue(),
+                                        hidden.id()
+                                                .intValue()
+                                )
+                        )
+                );
+        mvc.perform(
+                get("/admin/tasks").param("query", query)
+                        .param(
+                                "userId", owner.id()
+                                        .toString()
+                        )
+                        .session(adminSession)
+        )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.length()").value(2))
+                .andExpect(
+                        jsonPath(
+                                "$.result[*].id", hasItems(
+                                        own.id()
+                                                .intValue(),
+                                        shared.id()
+                                                .intValue()
+                                )
+                        )
+                );
+    }
+
     // Проверяет отказ для пустого поискового запроса в обычном контроллере задач
     @ParameterizedTest
     @ValueSource(strings = {"", "   "})
@@ -146,14 +267,18 @@ class AdminTaskControllerTest {
         var response = mvc.perform(
                 post("/admin/tasks").session(adminSession)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"ownerUserId":%d,"name":"Новая задача","description":"Текст",
-                                 "priority":5,"deadline":"2026-12-10T12:00:00Z"}
-                                """.formatted(owner.id()))
+                        .content(
+                                """
+                                        {"ownerUserId":%d,"name":"Новая задача","description":"Текст",
+                                         "priority":5,"deadline":"2026-12-10T12:00:00Z","estimatedDurationMinutes":90}
+                                        """
+                                        .formatted(owner.id())
+                        )
         )
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.name").value("Новая задача"))
                 .andExpect(jsonPath("$.status").value("planned"))
+                .andExpect(jsonPath("$.estimatedDurationMinutes").value(90))
                 .andExpect(jsonPath("$.members.length()").value(1))
                 .andExpect(jsonPath("$.members[0].userId").value(owner.id()))
                 .andExpect(jsonPath("$.members[0].role").value("owner"))
@@ -170,14 +295,26 @@ class AdminTaskControllerTest {
 
         mvc.perform(get("/admin/tasks/{id}", id).session(adminSession))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.estimatedDurationMinutes").value(90))
                 .andExpect(jsonPath("$.description").value("Текст"))
                 .andExpect(jsonPath("$.members[0].username").value(owner.username()));
         mvc.perform(get("/tasks/{id}", id).session(adminSession))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.id").value(id));
+                .andExpect(jsonPath("$.id").value(id))
+                .andExpect(jsonPath("$.estimatedDurationMinutes").value(90));
+        mvc.perform(
+                get("/admin/tasks").param(
+                        "userId", owner.id()
+                                .toString()
+                )
+                        .session(adminSession)
+        )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result[0].estimatedDurationMinutes").value(90));
         mvc.perform(get("/tasks").session(session(owner)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result[0].id").value(id));
+                .andExpect(jsonPath("$.result[0].id").value(id))
+                .andExpect(jsonPath("$.result[0].estimatedDurationMinutes").value(90));
         mvc.perform(get("/tasks").session(adminSession))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.result").isEmpty());
@@ -186,7 +323,8 @@ class AdminTaskControllerTest {
                 patch("/admin/tasks/{id}", id).session(adminSession)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"name":"Изменённая задача","status":"started","deadline":null}
+                                {"name":"Изменённая задача","status":"started","deadline":null,
+                                 "estimatedDurationMinutes":120}
                                 """)
         )
                 .andExpect(status().isNoContent())
@@ -198,6 +336,19 @@ class AdminTaskControllerTest {
         assertEquals("Текст", saved.description());
         assertEquals(5, saved.priority());
         assertNull(saved.deadline());
+        assertEquals(120, saved.estimatedDurationMinutes());
+
+        mvc.perform(
+                patch("/admin/tasks/{id}", id).session(adminSession)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"estimatedDurationMinutes\":null}")
+        )
+                .andExpect(status().isNoContent());
+        assertNull(
+                tasks.findById(id)
+                        .orElseThrow()
+                        .estimatedDurationMinutes()
+        );
 
         mvc.perform(delete("/admin/tasks/{id}", id).session(adminSession))
                 .andExpect(status().isNoContent());
@@ -354,6 +505,121 @@ class AdminTaskControllerTest {
         )
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.result").isEmpty());
+    }
+
+    // Проверяет поиск подстроки во всех задачах и среди задач участника с любой
+    // ролью
+    @ParameterizedTest
+    @EnumSource(
+            value = TaskMemberRole.class,
+            names = {"editor", "viewer"}
+    )
+    void searchesAdminTasksByNameAndParticipant(
+            TaskMemberRole role
+    ) throws Exception {
+        TaskDto own = createTask(owner, "Подготовить отчёт", 5, null);
+        TaskDto shared = createTask(otherOwner, "ОТЧЁТ по практике", 7, null);
+        TaskDto foreign = createTask(otherOwner, "Проверить отчёт", 9, null);
+        createTask(owner, "Другая задача", 10, null);
+        members.add(shared.id(), owner.id(), role);
+
+        mvc.perform(
+                get("/admin/tasks").session(adminSession)
+                        .param("query", "отчёт")
+        )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.length()").value(3))
+                .andExpect(
+                        jsonPath(
+                                "$.result[*].id", hasItems(
+                                        own.id()
+                                                .intValue(),
+                                        shared.id()
+                                                .intValue(),
+                                        foreign.id()
+                                                .intValue()
+                                )
+                        )
+                )
+                .andExpect(jsonPath("$.executionTimeMs").isNumber());
+        mvc.perform(
+                get("/admin/tasks").session(adminSession)
+                        .param("query", "отчёт")
+                        .param(
+                                "userId", owner.id()
+                                        .toString()
+                        )
+        )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.length()").value(2))
+                .andExpect(
+                        jsonPath(
+                                "$.result[*].id", hasItems(
+                                        own.id()
+                                                .intValue(),
+                                        shared.id()
+                                                .intValue()
+                                )
+                        )
+                );
+        mvc.perform(
+                get("/admin/tasks").session(adminSession)
+                        .param("query", "не найдено")
+        )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result").isEmpty());
+        mvc.perform(
+                get("/admin/tasks").session(adminSession)
+                        .param("query", "отчёт")
+                        .param("userId", "999999999")
+        )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result").isEmpty());
+    }
+
+    // Проверяет совместную работу поиска, фильтров и выбранного алгоритма
+    // сортировки
+    @ParameterizedTest
+    @ValueSource(strings = {"MERGE", "QUICK", "INSERTION"})
+    void searchesFiltersAndSortsAdminTasks(
+            String algorithm
+    ) throws Exception {
+        TaskDto first = createTask(owner, "Отчёт первый", 5, "2026-12-10T12:00:00Z");
+        TaskDto second = createTask(owner, "Второй ОТЧЁТ", 9, "2026-12-11T12:00:00Z");
+        createTask(owner, "Отчёт без срока", 10, null);
+        createTask(owner, "Другой документ", 10, "2026-12-10T12:00:00Z");
+
+        mvc.perform(
+                get("/admin/tasks").session(adminSession)
+                        .param("query", "отчёт")
+                        .param("status", "planned")
+                        .param("deadlineFrom", "2026-12-10T12:00:00Z")
+                        .param("deadlineTo", "2026-12-11T12:00:00Z")
+                        .param("sortBy", "PRIORITY")
+                        .param("direction", "DESC")
+                        .param("algorithm", algorithm)
+        )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.length()").value(2))
+                .andExpect(jsonPath("$.result[0].id").value(second.id()))
+                .andExpect(jsonPath("$.result[1].id").value(first.id()));
+    }
+
+    // Проверяет отсутствие поиска при пустом или пробельном необязательном query
+    @ParameterizedTest
+    @ValueSource(strings = {"", "   "})
+    void ignoresBlankAdminSearch(
+            String query
+    ) throws Exception {
+        TaskDto task = createTask(owner, "Любая задача", 5, null);
+
+        mvc.perform(
+                get("/admin/tasks").session(adminSession)
+                        .param("query", query)
+        )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.length()").value(1))
+                .andExpect(jsonPath("$.result[0].id").value(task.id()));
     }
 
     // Проверяет Top N по всем задачам и по участнику, включая самого администратора
@@ -617,7 +883,8 @@ class AdminTaskControllerTest {
             mvc.perform(get(url).session(adminSession))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$[?(@.name == 'Работа')]").value(hasSize(1)))
-                    .andExpect(jsonPath("$[0].ownerUserId").doesNotExist())
+                    .andExpect(jsonPath("$[0].ownerUserId").hasJsonPath())
+                    .andExpect(jsonPath("$[0].ownerUserId").value(nullValue()))
                     .andExpect(jsonPath("$[0].ownerUsername").doesNotExist());
         }
     }
@@ -644,13 +911,25 @@ class AdminTaskControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.tags[0].id").value(tagId))
                 .andExpect(jsonPath("$.tags[0].name").value("Личный тег"))
-                .andExpect(jsonPath("$.tags[0].ownerUserId").doesNotExist())
+                .andExpect(jsonPath("$.tags[0].ownerUserId").value(actor.id()))
                 .andExpect(jsonPath("$.tags[0].ownerUsername").doesNotExist());
         mvc.perform(get("/tasks").session(session(owner)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.result[0].tags[0].id").value(tagId))
-                .andExpect(jsonPath("$.result[0].tags[0].ownerUserId").doesNotExist())
+                .andExpect(jsonPath("$.result[0].tags[0].ownerUserId").value(actor.id()))
                 .andExpect(jsonPath("$.result[0].tags[0].ownerUsername").doesNotExist());
+
+        mvc.perform(
+                get("/tags").param("scope", "VISIBLE")
+                        .session(session(owner))
+        )
+                .andExpect(status().isOk())
+                .andExpect(
+                        jsonPath(
+                                "$[?(@.id == %d && @.ownerUserId == %d)]"
+                                        .formatted(tagId, actor.id())
+                        ).value(hasSize(1))
+                );
     }
 
     // Проверяет назначение чужого тега только админом и снятие редактором или
@@ -1146,6 +1425,43 @@ class AdminTaskControllerTest {
         assertTrue(
                 tasks.findAll()
                         .isEmpty()
+        );
+    }
+
+    // Проверяет валидацию длительности при административном создании и изменении
+    @ParameterizedTest
+    @ValueSource(strings = {"0", "-1", "1.5", "2147483648", "\"abc\""})
+    void rejectsInvalidEstimatedDuration(
+            String duration
+    ) throws Exception {
+        TaskDto task = createTask(owner, "Task", 5, null);
+        mvc.perform(
+                post("/admin/tasks").session(adminSession)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(
+                                """
+                                        {"ownerUserId":%d,"name":"Task","priority":5,"estimatedDurationMinutes":%s}
+                                        """
+                                        .formatted(owner.id(), duration)
+                        )
+        )
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("VALIDATION_ERROR"));
+        mvc.perform(
+                patch("/admin/tasks/{id}", task.id()).session(adminSession)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"estimatedDurationMinutes\":%s}".formatted(duration))
+        )
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("VALIDATION_ERROR"));
+        assertEquals(
+                1, tasks.findAll()
+                        .size()
+        );
+        assertNull(
+                tasks.findById(task.id())
+                        .orElseThrow()
+                        .estimatedDurationMinutes()
         );
     }
 

@@ -13,7 +13,9 @@ import com.team.task_manager.service.user.UserService;
 import com.team.task_manager.repository.user.entity.UserDto;
 import com.team.task_manager.repository.user.entity.UserRole;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,6 +26,35 @@ public class TaskMemberService {
     private final TaskRepository taskRepository;
     private final TaskMemberRepository taskMemberRepository;
     private final UserService userService;
+
+    @Transactional(readOnly = true)
+    public Map<Long, List<TaskMemberDto>> findAllByTaskIds(
+            List<Long> taskIds,
+            Long currentUserId
+    ) {
+        if (taskIds.isEmpty()) {
+            return Map.of();
+        }
+        UserDto user = userService.findById(currentUserId);
+        Map<Long, List<TaskMemberDto>> membersByTask = taskMemberRepository
+                .findAllByTaskIds(taskIds)
+                .stream()
+                .collect(Collectors.groupingBy(TaskMemberDto::taskId));
+        if (user.role() != UserRole.ADMIN) {
+            for (Long taskId : taskIds) {
+                boolean hasAccess = membersByTask.getOrDefault(taskId, List.of())
+                        .stream()
+                        .anyMatch(
+                                member -> member.userId()
+                                        .equals(user.id())
+                        );
+                if (!hasAccess) {
+                    throw new TaskAccessDeniedException(taskId);
+                }
+            }
+        }
+        return membersByTask;
+    }
 
     @Transactional(readOnly = true)
     public List<TaskMemberDto> findAll(

@@ -69,6 +69,7 @@ public class JooqTaskRepository implements TaskRepository {
                 .set(TASKS.PRIORITY, task.priority())
                 .set(TASKS.STATUS, task.status())
                 .set(TASKS.DEADLINE, task.deadline())
+                .set(TASKS.ESTIMATED_DURATION_MINUTES, task.estimatedDurationMinutes())
                 .returning()
                 .fetchSingle();
 
@@ -85,12 +86,12 @@ public class JooqTaskRepository implements TaskRepository {
         }
         var insert = dsl.insertInto(
                 TASKS, TASKS.CREATED_BY_USER_ID, TASKS.NAME, TASKS.DESCRIPTION, TASKS.PRIORITY,
-                TASKS.STATUS, TASKS.DEADLINE
+                TASKS.STATUS, TASKS.DEADLINE, TASKS.ESTIMATED_DURATION_MINUTES
         );
         for (TaskDto task : tasks) {
             insert.values(
                     userId, task.name(), task.description(), task.priority(), task.status(),
-                    task.deadline()
+                    task.deadline(), task.estimatedDurationMinutes()
             );
         }
         return insert.returningResult(TASKS.ID)
@@ -234,6 +235,9 @@ public class JooqTaskRepository implements TaskRepository {
         if (update.deadlineSpecified()) {
             query.set(TASKS.DEADLINE, update.deadline());
         }
+        if (update.estimatedDurationSpecified()) {
+            query.set(TASKS.ESTIMATED_DURATION_MINUTES, update.estimatedDurationMinutes());
+        }
 
         return Optional.ofNullable(
                 query.where(TASKS.ID.eq(taskId))
@@ -307,7 +311,8 @@ public class JooqTaskRepository implements TaskRepository {
             return tasks;
         }
 
-        Map<Long, List<TagDto>> tagsByTaskId = dsl.select(TASK_TAGS.TASK_ID, TAGS.ID, TAGS.NAME)
+        Map<Long, List<TagDto>> tagsByTaskId = dsl
+                .select(TASK_TAGS.TASK_ID, TAGS.ID, TAGS.NAME, TAGS.OWNER_USER_ID)
                 .from(TASK_TAGS)
                 .join(TAGS)
                 .on(TAGS.ID.eq(TASK_TAGS.TAG_ID))
@@ -322,7 +327,8 @@ public class JooqTaskRepository implements TaskRepository {
                 .fetchGroups(
                         TASK_TAGS.TASK_ID, record -> new TagDto(
                                 record.get(TAGS.ID),
-                                record.get(TAGS.NAME)
+                                record.get(TAGS.NAME),
+                                record.get(TAGS.OWNER_USER_ID)
                         )
                 );
 
@@ -342,8 +348,11 @@ public class JooqTaskRepository implements TaskRepository {
                 record.get(TASKS.PRIORITY),
                 record.get(TASKS.STATUS),
                 record.get(TASKS.DEADLINE),
+                record.get(TASKS.ESTIMATED_DURATION_MINUTES),
                 record.get(TASKS.CREATED_AT),
-                record.get(TASKS.UPDATED_AT)
+                record.get(TASKS.UPDATED_AT),
+                List.of(),
+                List.of()
         );
     }
 }

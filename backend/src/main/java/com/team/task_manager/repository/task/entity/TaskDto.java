@@ -13,6 +13,7 @@ public record TaskDto(
         Integer priority,
         TaskStatus status,
         OffsetDateTime deadline,
+        Integer estimatedDurationMinutes,
         OffsetDateTime createdAt,
         OffsetDateTime updatedAt,
         List<TaskDependencyDto> dependencies,
@@ -24,7 +25,7 @@ public record TaskDto(
             OffsetDateTime updatedAt
     ) {
         this(
-                id, createdByUserId, name, description, priority, status, deadline, createdAt,
+                id, createdByUserId, name, description, priority, status, deadline, null, createdAt,
                 updatedAt, List.of(), List.of()
         );
     }
@@ -35,7 +36,7 @@ public record TaskDto(
             OffsetDateTime updatedAt, List<TaskDependencyDto> dependencies
     ) {
         this(
-                id, createdByUserId, name, description, priority, status, deadline, createdAt,
+                id, createdByUserId, name, description, priority, status, deadline, null, createdAt,
                 updatedAt, dependencies, List.of()
         );
     }
@@ -56,6 +57,7 @@ public record TaskDto(
                 priority,
                 status,
                 deadline,
+                estimatedDurationMinutes,
                 createdAt,
                 updatedAt,
                 dependencies,
@@ -74,6 +76,7 @@ public record TaskDto(
                 priority,
                 status,
                 deadline,
+                estimatedDurationMinutes,
                 createdAt,
                 updatedAt,
                 dependencies,

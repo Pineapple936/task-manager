@@ -11,6 +11,8 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class TaskFilterTest {
     private final TaskFilter filter = new TaskFilter();
@@ -72,11 +74,13 @@ class TaskFilterTest {
     void filtersByAnySelectedTagId() {
         TagDto firstTag = new TagDto(
                 1L,
-                "Работа"
+                "Работа",
+                null
         );
         TagDto secondTag = new TagDto(
                 2L,
-                "Работа"
+                "Работа",
+                null
         );
         TaskDto first = planned.withTags(List.of(firstTag, secondTag));
         TaskDto second = completed.withTags(List.of(secondTag));
@@ -126,6 +130,59 @@ class TaskFilterTest {
                         )
                 )
         );
+    }
+
+    // Проверяет поиск подстроки названия без учёта регистра
+    @ParameterizedTest
+    @ValueSource(strings = {"ерв", "ЕРВ"})
+    void filtersByNameSubstring(
+            String query
+    ) {
+        var criteria = new TaskFilterCriteria(
+                null,
+                null,
+                null,
+                null,
+                null,
+                query
+        );
+
+        assertEquals(List.of(planned), filter.filter(tasks, criteria));
+    }
+
+    // Проверяет пустой результат при отсутствии совпадений и при пустом списке
+    // задач
+    @Test
+    void returnsEmptyWhenQueryDoesNotMatch() {
+        var criteria = new TaskFilterCriteria(
+                null,
+                null,
+                null,
+                null,
+                null,
+                "Нет совпадений"
+        );
+
+        assertEquals(List.of(), filter.filter(tasks, criteria));
+        assertEquals(List.of(), filter.filter(List.of(), criteria));
+    }
+
+    // Проверяет быстрый возврат исходного списка при пустом или пробельном query
+    @ParameterizedTest
+    @ValueSource(strings = {"", "   "})
+    void ignoresBlankQuery(
+            String query
+    ) {
+        var criteria = new TaskFilterCriteria(
+                null,
+                null,
+                null,
+                null,
+                null,
+                query
+        );
+
+        assertSame(tasks, filter.filter(tasks, criteria));
     }
 
     // Проверяет отбор задач по статусу
@@ -192,7 +249,8 @@ class TaskFilterTest {
         );
         TagDto tag = new TagDto(
                 1L,
-                "Курсовая"
+                "Курсовая",
+                null
         );
         TaskDto taggedPlanned = planned.withTags(List.of(tag));
         TaskDto taggedCompleted = completed.withTags(List.of(tag));

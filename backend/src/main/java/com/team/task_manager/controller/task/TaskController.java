@@ -10,6 +10,7 @@ import com.team.task_manager.controller.task.entity.request.UpdateTaskRequest;
 import com.team.task_manager.controller.task.entity.response.TaskDetailsResponse;
 import com.team.task_manager.controller.task.entity.response.TaskListItemResponse;
 import com.team.task_manager.controller.task.entity.response.TaskMemberResponse;
+import com.team.task_manager.repository.task.entity.TaskDto;
 import com.team.task_manager.service.security.entity.AuthenticatedUser;
 import com.team.task_manager.service.task.TaskMemberService;
 import com.team.task_manager.service.task.TaskService;
@@ -72,12 +73,18 @@ public class TaskController {
             @ModelAttribute
             TaskListRequest request
     ) {
-        return taskMapper.toListResponse(
-                taskService.findAll(
-                        user.id(), taskMapper.toFilterCriteria(request), request.sortBy(),
-                        request.direction()
-                )
+        var result = taskService.findAll(
+                user.id(), taskMapper.toFilterCriteria(request), request.sortBy(),
+                request.direction()
         );
+        var members = taskMemberService.findAllByTaskIds(
+                result.result()
+                        .stream()
+                        .map(TaskDto::id)
+                        .toList(),
+                user.id()
+        );
+        return taskMapper.toListResponse(result, members, user.id());
     }
 
     @GetMapping("/{taskId}")
@@ -323,8 +330,15 @@ public class TaskController {
             )
             int n
     ) {
-        return taskMapper
-                .toListResponse(taskService.getTopNPriorityTasks(user.id(), n, TopNAlgorithm.BST));
+        var result = taskService.getTopNPriorityTasks(user.id(), n, TopNAlgorithm.BST);
+        var members = taskMemberService.findAllByTaskIds(
+                result.result()
+                        .stream()
+                        .map(TaskDto::id)
+                        .toList(),
+                user.id()
+        );
+        return taskMapper.toListResponse(result, members, user.id());
     }
 
     @GetMapping("/recommended")
@@ -337,7 +351,15 @@ public class TaskController {
             @AuthenticationPrincipal
             AuthenticatedUser user
     ) {
-        return taskMapper.toListResponse(taskService.getRecommendedOrder(user.id(), taskIds));
+        var result = taskService.getRecommendedOrder(user.id(), taskIds);
+        var members = taskMemberService.findAllByTaskIds(
+                result.result()
+                        .stream()
+                        .map(TaskDto::id)
+                        .toList(),
+                user.id()
+        );
+        return taskMapper.toListResponse(result, members, user.id());
     }
 
     @GetMapping("/search")
@@ -348,6 +370,14 @@ public class TaskController {
             @NotBlank
             String query
     ) {
-        return taskMapper.toListResponse(taskService.searchTasks(user.id(), query));
+        var result = taskService.searchTasks(user.id(), query);
+        var members = taskMemberService.findAllByTaskIds(
+                result.result()
+                        .stream()
+                        .map(TaskDto::id)
+                        .toList(),
+                user.id()
+        );
+        return taskMapper.toListResponse(result, members, user.id());
     }
 }

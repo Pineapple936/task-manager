@@ -33,6 +33,16 @@ public class JooqTaskMemberRepository implements TaskMemberRepository {
     public List<TaskMemberDto> findAll(
             Long taskId
     ) {
+        return findAllByTaskIds(List.of(taskId));
+    }
+
+    @Override
+    public List<TaskMemberDto> findAllByTaskIds(
+            List<Long> taskIds
+    ) {
+        if (taskIds.isEmpty()) {
+            return List.of();
+        }
         return dsl
                 .select(
                         TASK_MEMBERS.TASK_ID, TASK_MEMBERS.USER_ID, USERS.USERNAME,
@@ -41,8 +51,8 @@ public class JooqTaskMemberRepository implements TaskMemberRepository {
                 .from(TASK_MEMBERS)
                 .join(USERS)
                 .on(USERS.ID.eq(TASK_MEMBERS.USER_ID))
-                .where(TASK_MEMBERS.TASK_ID.eq(taskId))
-                .orderBy(TASK_MEMBERS.ADDED_AT, TASK_MEMBERS.USER_ID)
+                .where(TASK_MEMBERS.TASK_ID.in(taskIds))
+                .orderBy(TASK_MEMBERS.TASK_ID, TASK_MEMBERS.ADDED_AT, TASK_MEMBERS.USER_ID)
                 .fetch(JooqTaskMemberRepository::toDto);
     }
 

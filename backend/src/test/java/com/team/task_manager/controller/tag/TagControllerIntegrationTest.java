@@ -92,7 +92,7 @@ class TagControllerIntegrationTest {
         )
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.name").value("Работа"))
-                .andExpect(jsonPath("$.ownerUserId").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.ownerUserId").value(user.id()))
                 .andExpect(jsonPath("$.ownerUsername").doesNotHaveJsonPath())
                 .andReturn()
                 .getResponse();
@@ -176,7 +176,8 @@ class TagControllerIntegrationTest {
                 List.of(
                         new TagDto(
                                 tag.id(),
-                                "Работа"
+                                "Работа",
+                                user.id()
                         )
                 ),
                 tasks.findById(task.id())
@@ -266,7 +267,8 @@ class TagControllerIntegrationTest {
         for (TagDto tag : List.of(
                 foreign, new TagDto(
                         shared.id(),
-                        shared.name()
+                        shared.name(),
+                        null
                 )
         )) {
             for (MockHttpServletRequestBuilder request : List.of(

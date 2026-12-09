@@ -10,13 +10,21 @@ public record TaskFilterCriteria(
         Integer priority,
         OffsetDateTime deadlineFrom,
         OffsetDateTime deadlineTo,
-        Set<Long> tagIds
+        Set<Long> tagIds,
+        String query
 ) {
     public TaskFilterCriteria(
             TaskStatus status, Integer priority, OffsetDateTime deadlineFrom,
             OffsetDateTime deadlineTo
     ) {
-        this(status, priority, deadlineFrom, deadlineTo, null);
+        this(status, priority, deadlineFrom, deadlineTo, null, null);
+    }
+
+    public TaskFilterCriteria(
+            TaskStatus status, Integer priority, OffsetDateTime deadlineFrom,
+            OffsetDateTime deadlineTo, Set<Long> tagIds
+    ) {
+        this(status, priority, deadlineFrom, deadlineTo, tagIds, null);
     }
 
     public boolean isEmpty() {
@@ -37,6 +45,7 @@ public record TaskFilterCriteria(
     }
 
     public TaskFilterCriteria {
+        query = query == null || query.isBlank() ? null : query;
         if (tagIds != null) {
             if (tagIds.stream()
                     .anyMatch(id -> id == null || id <= 0)) {
