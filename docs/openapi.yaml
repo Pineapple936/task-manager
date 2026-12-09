@@ -165,15 +165,16 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
-  /admin/users/search:
+  /users/search:
     get:
       summary: Найти пользователей по подстроке логина
       description: |
-        Доступно только ADMIN. Поиск по всем пользователям через алгоритм Кнута — Морриса — Пратта
+        Доступно любому авторизованному пользователю, включая ADMIN.
+        Поиск по всем пользователям через алгоритм Кнута — Морриса — Пратта
         без учёта регистра. Запрос используется как единая подстрока, пробелы в нём значимы.
-        При отсутствии совпадений возвращается пустой массив. Пароли и их хеши не возвращаются.
+        При отсутствии совпадений возвращается пустой массив. Ответ содержит только ID и логин.
         Отсутствующий, пустой или состоящий только из пробелов запрос отклоняется с 400.
-      operationId: searchAdminUsers
+      operationId: searchUsers
       parameters:
         - name: query
           in: query
@@ -192,13 +193,11 @@ paths:
               schema:
                 type: array
                 items:
-                  $ref: '#/components/schemas/UserResponse'
+                  $ref: '#/components/schemas/UserSearchResponse'
         '400':
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
   /admin/users/{userId}:
     delete:
       summary: Удалить пользователя
@@ -1379,6 +1378,18 @@ components:
           example: egor
         role:
           $ref: '#/components/schemas/UserRole'
+    UserSearchResponse:
+      type: object
+      additionalProperties: false
+      required: [id, username]
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 1
+        username:
+          type: string
+          example: egor
     UserRole:
       type: string
       description: Системная роль пользователя, независимая от роли участника задачи

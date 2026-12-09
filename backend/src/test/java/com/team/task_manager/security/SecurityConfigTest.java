@@ -15,6 +15,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.team.task_manager.config.SecurityConfig;
 import com.team.task_manager.controller.user.AdminUserController;
+import com.team.task_manager.controller.user.UserController;
+import com.team.task_manager.controller.user.entity.UserMapper;
 import com.team.task_manager.controller.auth.AuthController;
 import com.team.task_manager.controller.auth.entity.AuthMapper;
 import com.team.task_manager.controller.error.GlobalExceptionHandler;
@@ -31,6 +33,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -83,8 +86,6 @@ class SecurityConfigTest {
         mvc.perform(get("/admin/users"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.error").value("UNAUTHORIZED"));
-        mvc.perform(get("/admin/users/search").param("query", "egor"))
-                .andExpect(status().isUnauthorized());
         mvc.perform(post("/admin/users"))
                 .andExpect(status().isUnauthorized());
         mvc.perform(delete("/admin/users/2"))
@@ -187,11 +188,6 @@ class SecurityConfigTest {
                 .andExpect(jsonPath("$.error").value("ACCESS_DENIED"));
         mvc.perform(get("/admin/users").session(session))
                 .andExpect(status().isForbidden());
-        mvc.perform(
-                get("/admin/users/search").param("query", "egor")
-                        .session(session)
-        )
-                .andExpect(status().isForbidden());
         mvc.perform(post("/admin/users").session(session))
                 .andExpect(status().isForbidden());
         mvc.perform(delete("/admin/users/2").session(session))
@@ -283,10 +279,13 @@ class SecurityConfigTest {
         verify(repository, org.mockito.Mockito.times(2)).deleteById(2L);
     }
 
-    // Проверяет поиск пользователей администратором без выдачи паролей и хешей
-    @Test
-    void adminCanSearchUsers() throws Exception {
-        MockHttpSession session = login(UserRole.ADMIN);
+    // Проверяет поиск пользователей для USER и ADMIN с выдачей только ID и логина
+    @ParameterizedTest
+    @EnumSource(UserRole.class)
+    void authenticatedUsersCanSearchUsers(
+            UserRole role
+    ) throws Exception {
+        MockHttpSession session = login(role);
         UserDto admin = repository.findById(1L)
                 .orElseThrow();
         UserDto user = new UserDto(
@@ -299,17 +298,18 @@ class SecurityConfigTest {
         when(repository.findAll()).thenReturn(List.of(admin, user));
 
         mvc.perform(
-                get("/admin/users/search").param("query", "GOR")
+                get("/users/search").param("query", "GOR")
                         .session(session)
         )
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].id").value(1))
                 .andExpect(jsonPath("$[0].username").value("egor"))
+                .andExpect(jsonPath("$[0].length()").value(2))
                 .andExpect(jsonPath("$[0].password").doesNotExist())
                 .andExpect(jsonPath("$[0].passwordHash").doesNotExist());
         mvc.perform(
-                get("/admin/users/search").param("query", "unknown")
+                get("/users/search").param("query", "unknown")
                         .session(session)
         )
                 .andExpect(status().isOk())
@@ -318,18 +318,41 @@ class SecurityConfigTest {
 
     // Проверяет отказ для отсутствующего и пустого запроса без загрузки
     // пользователей
-    @Test
-    void rejectsMissingAndBlankUserSearch() throws Exception {
-        MockHttpSession session = login(UserRole.ADMIN);
+    @ParameterizedTest
+    @EnumSource(UserRole.class)
+    void rejectsMissingAndBlankUserSearch(
+            UserRole role
+    ) throws Exception {
+        MockHttpSession session = login(role);
 
         for (var request : List.of(
-                get("/admin/users/search"), get("/admin/users/search").param("query", ""),
-                get("/admin/users/search").param("query", "   ")
+                get("/users/search"), get("/users/search").param("query", ""),
+                get("/users/search").param("query", "   ")
         )) {
             mvc.perform(request.session(session))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.error").value("VALIDATION_ERROR"));
         }
+        verify(repository, org.mockito.Mockito.never()).findAll();
+    }
+
+    // Проверяет запрет поиска пользователей без входа
+    @Test
+    void requiresAuthenticationForUserSearch() throws Exception {
+        mvc.perform(get("/users/search").param("query", "egor"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error").value("UNAUTHORIZED"));
+        verify(repository, org.mockito.Mockito.never()).findAll();
+    }
+
+    // Проверяет, что старая административная ручка больше не обрабатывает GET
+    @Test
+    void adminUserSearchEndpointIsRemoved() throws Exception {
+        MockHttpSession session = login(UserRole.ADMIN);
+
+        mvc.perform(get("/admin/users/search").param("query", "egor").session(session))
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(jsonPath("$.error").value("METHOD_NOT_ALLOWED"));
         verify(repository, org.mockito.Mockito.never()).findAll();
     }
 
@@ -457,7 +480,8 @@ class SecurityConfigTest {
     @Import(
         {SecurityConfig.class, AuthController.class, AuthMapper.class, AuthService.class,
                 DatabaseAuthenticationProvider.class, ProbeController.class,
-                AdminUserController.class, UserService.class, GlobalExceptionHandler.class}
+                AdminUserController.class, UserController.class, UserMapper.class,
+                UserService.class, GlobalExceptionHandler.class}
     )
     static class TestConfig {
         @Bean
