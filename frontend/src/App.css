@@ -407,3 +407,13 @@ button.read-action { color: #652143; }
 
 
 .import-notice { padding: 10px 14px; border: 1px solid #9dbba8; background: #eaf6ed; border-radius: 10px; justify-content: space-between; }
+
+
+/* Читаемость и адаптивность без сторонней CSS-библиотеки. */
+.task-form-dialog .task-form-body { min-width:0; }
+.task-form-dialog label, .task-form-dialog fieldset { min-width:0; }
+.task-form-dialog textarea { min-height: 120px; line-height:1.55; }
+.task-detail-page .note { border:1px solid #ead2e0; border-radius:12px; padding:16px; background:#fffafd; }
+.task-card .task-name, .record-name, .tag { overflow-wrap:anywhere; }
+@media (max-width:540px) { .task-filter-grid { grid-template-columns:1fr; } .task-tools-actions { width:100%; } .task-tools-actions > * { flex:1 1 100%; } .task-tools-actions .import-control button { width:100%; } .ranking-list > li { gap:8px; padding:10px; } }
+
