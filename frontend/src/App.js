@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import './App.css';
+import { serverSortFields, sortClientTasks } from './taskOrder';
 
 const statuses = { planned: 'Запланирована', started: 'В работе', completed: 'Выполнена' };
 const algorithms = { BST: 'Дерево поиска (BST)', QUICK: 'Быстрая сортировка', MERGE: 'Слиянием', INSERTION: 'Вставками' };
@@ -560,6 +561,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
   const [deadlineFrom, setDeadlineFrom] = useState('');
   const [deadlineTo, setDeadlineTo] = useState('');
   const [sort, setSort] = useState('');
+  const [direction, setDirection] = useState('ASC');
   const [sortAlgorithm, setSortAlgorithm] = useState('MERGE');
   const [timings, setTimings] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -583,15 +585,15 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
     }
     const hasFilters = params.size > 0;
     let listLabel = hasFilters ? 'Фильтрация' : 'Обработка списка';
-    if (sort) {
+    if (serverSortFields.has(sort)) {
       params.set('sortBy', sort);
-      params.set('direction', sort === 'PRIORITY' ? 'DESC' : 'ASC');
+      params.set('direction', direction);
       listLabel = hasFilters ? 'Фильтрация и сортировка' : 'Сортировка';
     }
     const name = query.trim();
     const requests = [
       fetchTaskList('/tasks'),
-      params.size ? fetchTaskList(taskListPath(params, adminUserId, sort ? sortAlgorithm : null)) : null,
+      params.size ? fetchTaskList(taskListPath(params, adminUserId, serverSortFields.has(sort) ? sortAlgorithm : null)) : null,
       name ? fetchTaskList('/tasks/search?' + new URLSearchParams({ name })) : null,
     ];
     try {
@@ -602,12 +604,13 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
       const matchedIds = matches && new Set(matches.tasks.map(task => task.id));
       setAllTasks(all.tasks);
       setListReady(true);
-      setTasks(matchedIds ? list.tasks.filter(task => matchedIds.has(task.id)) : list.tasks);
+      const visible = matchedIds ? list.tasks.filter(task => matchedIds.has(task.id)) : list.tasks;
+      setTasks(sortClientTasks(visible, sort, direction));
       setTimings({ listLabel, list: list.executionTimeMs, search: matches?.executionTimeMs });
     } catch (err) {
       if (request === requestNumber.current) throw err;
     }
-  }, [status, priority, deadlineFrom, deadlineTo, invalidDateRange, sort, sortAlgorithm, query, adminUserId]);
+  }, [status, priority, deadlineFrom, deadlineTo, invalidDateRange, sort, direction, sortAlgorithm, query, adminUserId]);
 
   useEffect(() => {
     // Справочник тегов загружается целиком, независимо от фильтров задач.
@@ -842,8 +845,11 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
               <option value="PRIORITY">По приоритету</option>
               <option value="DEADLINE">По сроку</option>
               <option value="NAME">По названию</option>
+              <option value="CREATED_AT">По дате создания</option>
+              <option value="TAGS">По тегам</option>
             </select>
-            {sort && adminUserId != null && <label>Алгоритм
+            {sort && <label>Направление<select value={direction} onChange={event => setDirection(event.target.value)}><option value="ASC">По возрастанию</option><option value="DESC">По убыванию</option></select></label>}
+            {serverSortFields.has(sort) && adminUserId != null && <label>Алгоритм
               <select value={sortAlgorithm} onChange={event => setSortAlgorithm(event.target.value)}>
                 {['MERGE', 'QUICK', 'INSERTION'].map(key => <option key={key} value={key}>{algorithms[key]}</option>)}
               </select>
