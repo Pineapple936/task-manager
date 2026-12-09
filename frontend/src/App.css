@@ -364,3 +364,11 @@ button.link-action { color:#235477; border-color:#8baaba; background:#f2f8fb; }
 
 .task-action-hint { color: #72596a; font-size: .86rem; }
 button.danger-action:disabled { cursor: not-allowed; }
+
+.task-reading { min-width: 0; width: 100%; }
+.task-description { display: grid; gap: 8px; padding: 14px 16px; border: 1px solid #e8cbdc; background: #fffafd; border-radius: 12px; min-width:0; }
+.task-description h3 { font-size: .92rem; color: #72596a; }
+.task-description .note { line-height: 1.65; }
+button.read-action { color: #652143; }
+.task-description button { justify-self: start; }
+

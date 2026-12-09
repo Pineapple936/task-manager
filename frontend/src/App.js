@@ -257,6 +257,35 @@ function TaskDetails({ task, onClose }) {
   </section>;
 }
 
+// Описание отсутствует в кратком списке: запрашиваем его только при раскрытии.
+function TaskDescription({ taskId, children, revision = 0 }) {
+  const [open, setOpen] = useState(false);
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    if (!open) return;
+    setResult(null); setError('');
+    let active = true;
+    api('/tasks/' + taskId).then(data => { if (active) setResult(data); })
+      .catch(err => { if (active) setError(err.message); });
+    return () => { active = false; };
+  }, [open, taskId, attempt, revision]);
+  function toggle() {
+    setResult(null); setError(''); setOpen(value => !value);
+  }
+  return <div className="task-reading stack">
+    <div className="row task-actions">
+      <button type="button" className="secondary read-action" aria-expanded={open} onClick={toggle}>{open ? 'Свернуть описание' : 'Читать описание'}</button>
+      {children}
+    </div>
+    {open && <section className="task-description" aria-label="Описание задачи">
+      <h3>Описание</h3>
+      {error ? <><p role="alert">{error}</p><button type="button" className="secondary" onClick={() => {setError('');setAttempt(n => n+1);}}>Повторить</button></> : result ? <p className="note">{result.description?.trim() ? result.description : 'У задачи пока нет описания.'}</p> : <p role="status">Загружаю описание…</p>}
+    </section>}
+  </div>;
+}
+
 function BlockedIndicator({ task }) {
   const unfinished = (task.dependencies || []).filter(dep => dep.status !== 'completed');
   if (task.status === 'completed' || !unfinished.length) return null;
@@ -275,6 +304,7 @@ function TaskRanking({ tasks, isPlan }) {
           <TaskStatus status={task.status} />
           <span className="task-role">Приоритет {task.priority}</span>
         </div>
+        <TaskDescription taskId={task.id}/>
         {isPlan && task.dependencies.length > 0 && <div className="ranking-dependencies">
           <h3>Сначала выполнить</h3>
           <ul className="record-list" role="list">
@@ -403,7 +433,7 @@ function Insights({ tab, adminUserId, allTasks, listReady, listError }) {
         <ExecutionTime label={tab === 'plan' ? 'Расчёт порядка' : 'Подбор задач'} value={result.executionTimeMs} />
         {tab === 'plan' && <div className="row heading"><h2>{selection === null ? 'Порядок всех задач' : 'Порядок выбранных задач'}</h2><span className="task-role">В результате: {result.tasks.length}{listReady ? ' из ' + requested.length : ''}</span></div>}
         <TaskRanking tasks={result.tasks} isPlan={tab === 'plan'} />
-        {tab === 'plan' && listReady && excluded.length > 0 && <section className="box stack"><h3>Не вошли в рекомендуемый порядок ({excluded.length})</h3><p>Сервер исключил эти задачи из расчёта. Обычно это происходит, когда незавершённая предшествующая задача не включена в выбор или недоступна.</p><ul className="record-list">{excluded.map(task => <li key={task.id} className="row"><span className="record-name">{task.name}</span><BlockedIndicator task={task}/></li>)}</ul></section>}
+        {tab === 'plan' && listReady && excluded.length > 0 && <section className="box stack"><h3>Не вошли в рекомендуемый порядок ({excluded.length})</h3><p>Сервер исключил эти задачи из расчёта. Обычно это происходит, когда незавершённая предшествующая задача не включена в выбор или недоступна.</p><ul className="record-list">{excluded.map(task => <li key={task.id} className="row"><span className="record-name">{task.name}</span><BlockedIndicator task={task}/><TaskDescription taskId={task.id}/></li>)}</ul></section>}
       </>}
   </section>;
 }
@@ -523,6 +553,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
   const [linkTask, setLinkTask] = useState(null);
   const [deleteTask, setDeleteTask] = useState(null);
   const [editor, setEditor] = useState(null);
+  const [descriptionRevision, setDescriptionRevision] = useState(0);
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('');
   const [priority, setPriority] = useState('');
@@ -740,6 +771,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
       catch (err) { problems.push('Статус: ' + err.message); }
     }
     setEditor(null);
+    setDescriptionRevision(n => n + 1);
     if (details?.id === saved.id) await attempt('Обновление задачи', async () => setDetails(await api(base)));
     await attempt('Обновление тегов', async () => setTags(await api('/tags')));
     await attempt('Обновление списка', load);
@@ -843,8 +875,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
           </div>
 
           <div className="row">{task.tags.map(tag => <span className="tag" key={tag.id}>{tag.name}</span>)}</div>
-          <div className="row">
-            {role === 'viewer' && user.role !== 'ADMIN' && <a className="read-task-link" href={'/app/tasks/' + task.id}>Подробнее</a>}
+          <TaskDescription taskId={task.id} revision={descriptionRevision}>
             {(user.role === 'ADMIN' || role !== 'viewer') && <><button type="button" className="secondary link-action" disabled={busy || checkingPermission !== null}
               onClick={() => runCardAction(task, 'link')}>↗ Связать</button>
             <button type="button" className="secondary" disabled={busy || checkingPermission !== null}
@@ -852,7 +883,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
             <button type="button" className="danger-action" disabled={busy || checkingPermission !== null || (user.role !== 'ADMIN' && (role === 'viewer' || role === 'editor'))}
               title={user.role !== 'ADMIN' && (role === 'viewer' || role === 'editor') ? 'Удалить задачу может только владелец' : undefined}
               onClick={() => runCardAction(task, 'delete')}>Удалить</button>
-          </div>
+          </TaskDescription>
           {user.role !== 'ADMIN' && (role === 'viewer' || role === 'editor') && <small className="task-action-hint">Удалить задачу может только её владелец.</small>}
           {checkingPermission === task.id && <p role="status">Проверяю права…</p>}
           {permissionFeedback?.id === task.id && <p role="alert">{permissionFeedback.message}</p>}
