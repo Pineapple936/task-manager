@@ -515,7 +515,9 @@ paths:
         Повторяющиеся ID не создают дубликатов; отсутствующие и недоступные пользователю задачи игнорируются.
         Зависимости располагаются раньше зависящих от них задач; выполненные зависимости уже считаются удовлетворёнными.
         Среди задач, которые можно добавить в план, сначала выбирается задача с большим приоритетом,
-        затем с более ранним дедлайном (без дедлайна — в конце), затем с меньшим ID.
+        затем с более ранним дедлайном (без дедлайна — в конце), затем с меньшей длительностью
+        estimatedDurationMinutes (без оценки — после оценённых при равенстве предыдущих критериев).
+        При равенстве всех этих критериев первой идёт задача с меньшим ID.
         Задачи с невыполненными зависимостями вне выбранного набора (в том числе недоступными пользователю)
         и все зависящие от них задачи исключаются. Задачи вне списка автоматически не добавляются.
         Положение в плане не означает возможность немедленно завершить задачу: её зависимости должны быть выполнены.
@@ -600,8 +602,11 @@ paths:
         JSON — непустой массив объектов с полями CreateTaskRequest.
         CSV — UTF-8 (допускается BOM), разделитель запятая, обязательные заголовки
         name,description,priority,deadline. Пустые необязательные поля CSV означают null.
+        Допускается необязательная колонка estimatedDurationMinutes в любом порядке.
+        Старые файлы без оценки длительности поддерживаются; оценка будет null.
         Поддерживаются кавычки, запятые и переносы строк внутри полей CSV.
         Приоритет от 0 до 10. Дедлайн — ISO 8601 с часовым поясом или null.
+        estimatedDurationMinutes — положительное целое число минут или null.
         Формат определяется по расширению .csv/.json и проверяется при разборе.
         Сообщение об ошибках аннотаций содержит поля и индексы JSON с нуля (JSON[1]) или физические строки начала записей CSV
         с единицы (CSV, строка 3).
@@ -1436,6 +1441,7 @@ components:
         - priority
         - status
         - deadline
+        - estimatedDurationMinutes
         - createdAt
         - dependencies
         - tags
@@ -1461,6 +1467,8 @@ components:
           nullable: true
           format: date-time
           example: '2026-11-15T18:00:00Z'
+        estimatedDurationMinutes:
+          $ref: '#/components/schemas/EstimatedDurationMinutes'
         createdAt:
           type: string
           format: date-time
@@ -1597,6 +1605,17 @@ components:
           type: string
           enum: [editor, viewer]
           example: viewer
+    EstimatedDurationMinutes:
+      type: integer
+      format: int32
+      nullable: true
+      minimum: 1
+      maximum: 2147483647
+      description: |
+        Предполагаемая длительность в целых минутах. null означает, что задача не оценена.
+        Поле необязательное при создании. В PATCH пропуск поля сохраняет текущую оценку,
+        число заменяет её, а явный null очищает. Дробные JSON-числа не принимаются.
+      example: 90
     CreateTaskRequest:
       type: object
       additionalProperties: false
@@ -1625,6 +1644,8 @@ components:
           nullable: true
           format: date-time
           example: '2026-11-15T18:00:00Z'
+        estimatedDurationMinutes:
+          $ref: '#/components/schemas/EstimatedDurationMinutes'
     CreateAdminTaskRequest:
       type: object
       additionalProperties: false
@@ -1656,6 +1677,8 @@ components:
           nullable: true
           format: date-time
           example: '2026-12-10T12:00:00Z'
+        estimatedDurationMinutes:
+          $ref: '#/components/schemas/EstimatedDurationMinutes'
     UpdateTaskRequest:
       type: object
       additionalProperties: false
@@ -1685,6 +1708,8 @@ components:
           format: date-time
           description: Передайте null, чтобы удалить срок задачи
           example: '2026-11-20T18:00:00Z'
+        estimatedDurationMinutes:
+          $ref: '#/components/schemas/EstimatedDurationMinutes'
     ErrorResponse:
       type: object
       additionalProperties: false

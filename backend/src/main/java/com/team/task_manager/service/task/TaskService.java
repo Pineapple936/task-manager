@@ -161,8 +161,11 @@ public class TaskService {
                         task.priority(),
                         task.status(),
                         task.deadline(),
+                        task.estimatedDurationMinutes(),
                         null,
-                        null
+                        null,
+                        List.of(),
+                        List.of()
                 )
         );
         taskMemberService.addOwner(createdTask.id(), userId);

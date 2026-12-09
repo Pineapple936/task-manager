@@ -26,6 +26,7 @@ class TaskMapperTest {
                 JsonNullable.undefined(),
                 JsonNullable.undefined(),
                 JsonNullable.of(TaskApiStatus.started),
+                JsonNullable.undefined(),
                 JsonNullable.undefined()
         );
 
@@ -43,7 +44,8 @@ class TaskMapperTest {
                 JsonNullable.undefined(),
                 JsonNullable.undefined(),
                 JsonNullable.undefined(),
-                JsonNullable.of(deadline)
+                JsonNullable.of(deadline),
+                JsonNullable.undefined()
         );
 
         TaskUpdateDto update = mapper.toUpdateDto(request);
@@ -60,7 +62,8 @@ class TaskMapperTest {
                 JsonNullable.undefined(),
                 JsonNullable.undefined(),
                 JsonNullable.undefined(),
-                JsonNullable.of(null)
+                JsonNullable.of(null),
+                JsonNullable.undefined()
         );
 
         TaskUpdateDto update = mapper.toUpdateDto(request);
@@ -98,6 +101,7 @@ class TaskMapperTest {
                         "Task",
                         null,
                         5,
+                        null,
                         null
                 )
         );
@@ -156,6 +160,7 @@ class TaskMapperTest {
                 "Description",
                 5,
                 TaskStatus.planned,
+                null,
                 null,
                 OffsetDateTime.parse("2026-12-01T12:00:00Z"),
                 OffsetDateTime.parse("2026-12-01T12:00:00Z"),

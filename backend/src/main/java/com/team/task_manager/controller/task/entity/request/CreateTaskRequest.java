@@ -4,6 +4,7 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import java.time.OffsetDateTime;
 
@@ -29,6 +30,8 @@ public record CreateTaskRequest(
                 message = "Приоритет должен быть от 0 до 10"
         )
         Integer priority,
-        OffsetDateTime deadline
+        OffsetDateTime deadline,
+        @Positive(message = "Длительность должна быть положительным числом минут")
+        Integer estimatedDurationMinutes
 ) {
 }

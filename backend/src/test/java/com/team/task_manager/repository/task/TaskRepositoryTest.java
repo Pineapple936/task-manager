@@ -14,8 +14,11 @@ import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest
@@ -53,6 +56,7 @@ class TaskRepositoryTest {
         assertEquals("Description", saved.description());
         assertEquals(5, saved.priority());
         assertEquals(TaskStatus.planned, saved.status());
+        assertNull(saved.estimatedDurationMinutes());
         assertEquals(
                 deadline.toInstant(), saved.deadline()
                         .toInstant()
@@ -73,6 +77,8 @@ class TaskRepositoryTest {
                                 null,
                                 null,
                                 null,
+                                null,
+                                false,
                                 null,
                                 false
                         )
@@ -116,7 +122,9 @@ class TaskRepositoryTest {
                 10,
                 TaskStatus.started,
                 deadline.plusDays(1),
-                true
+                true,
+                null,
+                false
         );
 
         TaskDto updated = repository.update(task.id(), update)
@@ -149,6 +157,8 @@ class TaskRepositoryTest {
                         null,
                         null,
                         null,
+                        false,
+                        null,
                         false
                 )
         );
@@ -174,7 +184,9 @@ class TaskRepositoryTest {
                         null,
                         null,
                         null,
-                        true
+                        true,
+                        null,
+                        false
                 )
         );
 
@@ -183,6 +195,36 @@ class TaskRepositoryTest {
                         .orElseThrow()
                         .deadline()
         );
+    }
+
+    // Проверяет сохранение, чтение, изменение и очистку длительности в БД
+    @Test
+    void savesUpdatesAndClearsEstimatedDuration() {
+        TaskDto task = createTask("Estimated", 90);
+        memberRepository.add(task.id(), userId, TaskMemberRole.owner);
+
+        assertEquals(90, task.estimatedDurationMinutes());
+        assertEquals(90, repository.findById(task.id()).orElseThrow().estimatedDurationMinutes());
+        assertEquals(90, repository.findAllByUserId(userId).getFirst().estimatedDurationMinutes());
+        assertEquals(90, repository.findAll().getFirst().estimatedDurationMinutes());
+
+        repository.update(task.id(), new TaskUpdateDto(null, null, null, null, null, false, 45, true));
+        assertEquals(45, repository.findById(task.id()).orElseThrow().estimatedDurationMinutes());
+
+        repository.update(task.id(), new TaskUpdateDto("Renamed", null, null, null, null, false, null, false));
+        assertEquals(45, repository.findById(task.id()).orElseThrow().estimatedDurationMinutes());
+
+        repository.update(task.id(), new TaskUpdateDto(null, null, null, null, null, false, null, true));
+        assertNull(repository.findById(task.id()).orElseThrow().estimatedDurationMinutes());
+    }
+
+    // Проверяет ограничение БД для нулевой и отрицательной длительности
+    @ParameterizedTest
+    @ValueSource(ints = {0, -1})
+    void rejectsNonPositiveEstimatedDuration(
+            int duration
+    ) {
+        assertThrows(DataIntegrityViolationException.class, () -> createTask("Invalid", duration));
     }
 
     // Проверяет добавление, чтение и удаление зависимости в БД
@@ -262,6 +304,13 @@ class TaskRepositoryTest {
     private TaskDto createTask(
             String name
     ) {
+        return createTask(name, null);
+    }
+
+    private TaskDto createTask(
+            String name,
+            Integer estimatedDurationMinutes
+    ) {
         return repository.create(
                 new TaskDto(
                         null,
@@ -271,8 +320,11 @@ class TaskRepositoryTest {
                         5,
                         TaskStatus.planned,
                         deadline,
+                        estimatedDurationMinutes,
                         null,
-                        null
+                        null,
+                        List.of(),
+                        List.of()
                 )
         );
     }

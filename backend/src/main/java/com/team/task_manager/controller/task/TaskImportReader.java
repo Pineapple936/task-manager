@@ -110,7 +110,8 @@ public class TaskImportReader {
                                 task.name(),
                                 task.description(),
                                 task.priority(),
-                                parseDeadline(task.deadline())
+                                parseDeadline(task.deadline()),
+                                task.estimatedDurationMinutes()
                         );
                 records.add(
                         new ImportedTask(
@@ -123,7 +124,8 @@ public class TaskImportReader {
         } catch (JacksonException | DateTimeParseException exception) {
             throw new TaskImportException(
                     "Некорректный JSON: ожидается массив задач; "
-                            + "priority — целое число, deadline — дата ISO 8601 с часовым поясом"
+                            + "priority и estimatedDurationMinutes — целые числа, "
+                            + "deadline — дата ISO 8601 с часовым поясом"
             );
         }
     }
@@ -139,9 +141,14 @@ public class TaskImportReader {
         long line = 1;
         try (var parser = format.parse(new StringReader(content))) {
             List<String> headers = parser.getHeaderNames();
-            if (headers.size() != HEADERS.size() || !headers.containsAll(HEADERS)) {
+            boolean validHeaders = headers.containsAll(HEADERS)
+                    && (headers.size() == HEADERS.size()
+                            || headers.size() == HEADERS.size() + 1
+                                    && headers.contains("estimatedDurationMinutes"));
+            if (!validHeaders) {
                 throw new TaskImportException(
-                        "CSV должен содержать заголовки name,description,priority,deadline"
+                        "CSV должен содержать заголовки name,description,priority,deadline; "
+                                + "дополнительно допускается estimatedDurationMinutes"
                 );
             }
             var records = parser.iterator();
@@ -159,7 +166,7 @@ public class TaskImportReader {
                 tasks.add(
                         new ImportedTask(
                                 "CSV, строка " + line,
-                                csvTask(record)
+                                csvTask(record, line)
                         )
                 );
             }
@@ -181,16 +188,30 @@ public class TaskImportReader {
     }
 
     private CreateTaskRequest csvTask(
-            CSVRecord record
+            CSVRecord record,
+            long line
     ) {
         String priority = record.get("priority");
         String deadline = record.get("deadline");
+        Integer estimatedDurationMinutes = null;
+        if (record.isMapped("estimatedDurationMinutes")) {
+            String duration = record.get("estimatedDurationMinutes");
+            try {
+                estimatedDurationMinutes = duration.isEmpty() ? null : Integer.valueOf(duration);
+            } catch (NumberFormatException exception) {
+                throw new TaskImportException(
+                        "CSV, строка " + line + ": estimatedDurationMinutes: "
+                                + "длительность должна быть целым числом минут"
+                );
+            }
+        }
         return new CreateTaskRequest(
                 record.get("name"),
                 record.get("description")
                         .isEmpty() ? null : record.get("description"),
                 priority.isEmpty() ? null : Integer.valueOf(priority),
-                parseDeadline(deadline.isEmpty() ? null : deadline)
+                parseDeadline(deadline.isEmpty() ? null : deadline),
+                estimatedDurationMinutes
         );
     }
 
@@ -204,7 +225,8 @@ public class TaskImportReader {
             String name,
             String description,
             Integer priority,
-            String deadline
+            String deadline,
+            Integer estimatedDurationMinutes
     ) {
     }
 

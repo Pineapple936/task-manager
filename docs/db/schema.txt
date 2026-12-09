@@ -29,6 +29,7 @@ Table tasks {
   priority integer [not null, note: 'От 0 до 10']
   status task_status [not null, default: 'planned']
   deadline timestamptz
+  estimated_duration_minutes integer [note: 'Предполагаемая длительность в минутах; NULL — не оценено']
   created_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
   updated_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
 
@@ -38,6 +39,7 @@ Table tasks {
 
   checks {
     `priority BETWEEN 0 AND 10` [name: 'chk_tasks_priority_range']
+    `estimated_duration_minutes IS NULL OR estimated_duration_minutes > 0` [name: 'chk_tasks_estimated_duration_positive']
   }
 }
 

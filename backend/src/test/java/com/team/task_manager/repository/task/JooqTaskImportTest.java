@@ -58,8 +58,11 @@ class JooqTaskImportTest {
                 1,
                 TaskStatus.planned,
                 null,
+                90,
                 null,
-                null
+                null,
+                List.of(),
+                List.of()
         );
         TaskDto second = new TaskDto(
                 null,
@@ -94,8 +97,11 @@ class JooqTaskImportTest {
         );
         assertEquals(
                 "10", parameters.get(0)
-                        .get(6)
+                        .get(7)
         );
+        assertEquals("90", parameters.getFirst().get(6));
+        assertEquals("null", parameters.getFirst().get(13));
+        assertTrue(queries.getFirst().contains("estimated_duration_minutes"));
         assertEquals(List.of("100", "10", "owner", "101", "10", "owner"), parameters.get(1));
     }
 

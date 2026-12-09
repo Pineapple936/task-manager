@@ -148,12 +148,13 @@ class AdminTaskControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"ownerUserId":%d,"name":"Новая задача","description":"Текст",
-                                 "priority":5,"deadline":"2026-12-10T12:00:00Z"}
+                                 "priority":5,"deadline":"2026-12-10T12:00:00Z","estimatedDurationMinutes":90}
                                 """.formatted(owner.id()))
         )
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.name").value("Новая задача"))
                 .andExpect(jsonPath("$.status").value("planned"))
+                .andExpect(jsonPath("$.estimatedDurationMinutes").value(90))
                 .andExpect(jsonPath("$.members.length()").value(1))
                 .andExpect(jsonPath("$.members[0].userId").value(owner.id()))
                 .andExpect(jsonPath("$.members[0].role").value("owner"))
@@ -170,14 +171,20 @@ class AdminTaskControllerTest {
 
         mvc.perform(get("/admin/tasks/{id}", id).session(adminSession))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.estimatedDurationMinutes").value(90))
                 .andExpect(jsonPath("$.description").value("Текст"))
                 .andExpect(jsonPath("$.members[0].username").value(owner.username()));
         mvc.perform(get("/tasks/{id}", id).session(adminSession))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.id").value(id));
+                .andExpect(jsonPath("$.id").value(id))
+                .andExpect(jsonPath("$.estimatedDurationMinutes").value(90));
+        mvc.perform(get("/admin/tasks").param("userId", owner.id().toString()).session(adminSession))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result[0].estimatedDurationMinutes").value(90));
         mvc.perform(get("/tasks").session(session(owner)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result[0].id").value(id));
+                .andExpect(jsonPath("$.result[0].id").value(id))
+                .andExpect(jsonPath("$.result[0].estimatedDurationMinutes").value(90));
         mvc.perform(get("/tasks").session(adminSession))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.result").isEmpty());
@@ -186,7 +193,8 @@ class AdminTaskControllerTest {
                 patch("/admin/tasks/{id}", id).session(adminSession)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"name":"Изменённая задача","status":"started","deadline":null}
+                                {"name":"Изменённая задача","status":"started","deadline":null,
+                                 "estimatedDurationMinutes":120}
                                 """)
         )
                 .andExpect(status().isNoContent())
@@ -198,6 +206,13 @@ class AdminTaskControllerTest {
         assertEquals("Текст", saved.description());
         assertEquals(5, saved.priority());
         assertNull(saved.deadline());
+        assertEquals(120, saved.estimatedDurationMinutes());
+
+        mvc.perform(patch("/admin/tasks/{id}", id).session(adminSession)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"estimatedDurationMinutes\":null}"))
+                .andExpect(status().isNoContent());
+        assertNull(tasks.findById(id).orElseThrow().estimatedDurationMinutes());
 
         mvc.perform(delete("/admin/tasks/{id}", id).session(adminSession))
                 .andExpect(status().isNoContent());
@@ -1147,6 +1162,29 @@ class AdminTaskControllerTest {
                 tasks.findAll()
                         .isEmpty()
         );
+    }
+
+    // Проверяет валидацию длительности при административном создании и изменении
+    @ParameterizedTest
+    @ValueSource(strings = {"0", "-1", "1.5", "2147483648", "\"abc\""})
+    void rejectsInvalidEstimatedDuration(
+            String duration
+    ) throws Exception {
+        TaskDto task = createTask(owner, "Task", 5, null);
+        mvc.perform(post("/admin/tasks").session(adminSession)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"ownerUserId":%d,"name":"Task","priority":5,"estimatedDurationMinutes":%s}
+                        """.formatted(owner.id(), duration)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("VALIDATION_ERROR"));
+        mvc.perform(patch("/admin/tasks/{id}", task.id()).session(adminSession)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"estimatedDurationMinutes\":%s}".formatted(duration)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("VALIDATION_ERROR"));
+        assertEquals(1, tasks.findAll().size());
+        assertNull(tasks.findById(task.id()).orElseThrow().estimatedDurationMinutes());
     }
 
     // Проверяет валидацию параметров выдачи, ID и тела изменения

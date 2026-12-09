@@ -11,6 +11,7 @@ public record TaskListItemResponse(
         Integer priority,
         TaskApiStatus status,
         OffsetDateTime deadline,
+        Integer estimatedDurationMinutes,
         OffsetDateTime createdAt,
         List<TaskDependencyResponse> dependencies,
         List<TagResponse> tags

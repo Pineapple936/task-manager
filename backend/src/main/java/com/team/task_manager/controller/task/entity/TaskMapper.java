@@ -43,7 +43,8 @@ public class TaskMapper {
                         request.name(),
                         request.description(),
                         request.priority(),
-                        request.deadline()
+                        request.deadline(),
+                        request.estimatedDurationMinutes()
                 )
         );
     }
@@ -71,8 +72,11 @@ public class TaskMapper {
                 request.priority(),
                 TaskStatus.planned,
                 request.deadline(),
+                request.estimatedDurationMinutes(),
                 null,
-                null
+                null,
+                List.of(),
+                List.of()
         );
     }
 
@@ -93,6 +97,10 @@ public class TaskMapper {
                 request.deadline()
                         .orElse(null),
                 request.deadline()
+                        .isPresent(),
+                request.estimatedDurationMinutes()
+                        .orElse(null),
+                request.estimatedDurationMinutes()
                         .isPresent()
         );
     }
@@ -106,6 +114,7 @@ public class TaskMapper {
                 task.priority(),
                 toApiStatus(task.status()),
                 task.deadline(),
+                task.estimatedDurationMinutes(),
                 task.createdAt(),
                 task.dependencies()
                         .stream()
@@ -145,6 +154,7 @@ public class TaskMapper {
                 task.priority(),
                 toApiStatus(task.status()),
                 task.deadline(),
+                task.estimatedDurationMinutes(),
                 task.createdAt(),
                 task.description(),
                 task.dependencies()
