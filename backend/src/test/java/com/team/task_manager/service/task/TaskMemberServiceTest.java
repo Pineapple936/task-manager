@@ -39,14 +39,12 @@ class TaskMemberServiceTest {
     private static final UserDto OWNER = new UserDto(
             OWNER_ID,
             "egor",
-            "hash",
             UserRole.USER,
             null
     );
     private static final UserDto MEMBER = new UserDto(
             MEMBER_ID,
             "stepa",
-            "hash",
             UserRole.USER,
             null
     );
@@ -142,7 +140,6 @@ class TaskMemberServiceTest {
                 new UserDto(
                         OWNER_ID,
                         "admin",
-                        "hash",
                         UserRole.ADMIN,
                         null
                 )
@@ -201,7 +198,6 @@ class TaskMemberServiceTest {
         UserDto member = new UserDto(
                 MEMBER_ID,
                 "stepa",
-                "hash",
                 UserRole.USER,
                 null
         );
@@ -231,7 +227,6 @@ class TaskMemberServiceTest {
         UserDto member = new UserDto(
                 MEMBER_ID,
                 "stepa",
-                "hash",
                 UserRole.USER,
                 null
         );
@@ -411,7 +406,6 @@ class TaskMemberServiceTest {
                 new UserDto(
                         OWNER_ID,
                         "admin",
-                        "hash",
                         UserRole.ADMIN,
                         null
                 )

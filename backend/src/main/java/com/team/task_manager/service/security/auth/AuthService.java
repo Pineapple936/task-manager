@@ -2,6 +2,7 @@ package com.team.task_manager.service.security.auth;
 
 import com.team.task_manager.controller.error.exception.auth.UsernameAlreadyExistsException;
 import com.team.task_manager.repository.user.UserRepository;
+import com.team.task_manager.repository.user.credentials.UserCredentialsRepository;
 import com.team.task_manager.repository.user.entity.UserDto;
 import com.team.task_manager.service.security.auth.entity.CredentialsDto;
 import lombok.RequiredArgsConstructor;
@@ -13,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class AuthService {
     private final UserRepository userRepository;
+    private final UserCredentialsRepository userCredentialsRepository;
     private final PasswordEncoder passwordEncoder;
 
     @Transactional
@@ -24,7 +26,9 @@ public class AuthService {
                     throw new UsernameAlreadyExistsException(credentials.username());
                 });
 
-        return userRepository
-                .create(credentials.username(), passwordEncoder.encode(credentials.password()));
+        String passwordHash = passwordEncoder.encode(credentials.password());
+        UserDto user = userRepository.create(credentials.username());
+        userCredentialsRepository.create(user.id(), passwordHash);
+        return user;
     }
 }

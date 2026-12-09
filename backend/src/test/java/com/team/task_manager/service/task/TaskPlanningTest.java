@@ -60,7 +60,6 @@ class TaskPlanningTest {
                 new UserDto(
                         10L,
                         "admin",
-                        "hash",
                         UserRole.ADMIN,
                         null
                 )
@@ -85,7 +84,6 @@ class TaskPlanningTest {
                 new UserDto(
                         10L,
                         "user",
-                        "hash",
                         UserRole.USER,
                         null
                 )

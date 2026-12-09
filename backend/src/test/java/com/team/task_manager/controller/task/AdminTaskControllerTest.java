@@ -76,7 +76,7 @@ class AdminTaskControllerTest {
 
     @BeforeEach
     void setUp() {
-        UserDto createdAdmin = users.create("admin-" + UUID.randomUUID(), "test-hash");
+        UserDto createdAdmin = users.create("admin-" + UUID.randomUUID());
         dsl.update(USERS)
                 .set(USERS.ROLE, com.team.task_manager.jooq.generated.enums.UserRole.ADMIN)
                 .where(USERS.ID.eq(createdAdmin.id()))
@@ -84,8 +84,8 @@ class AdminTaskControllerTest {
         admin = users.findById(createdAdmin.id())
                 .orElseThrow();
         adminSession = session(admin);
-        owner = users.create("owner-" + UUID.randomUUID(), "test-hash");
-        otherOwner = users.create("other-" + UUID.randomUUID(), "test-hash");
+        owner = users.create("owner-" + UUID.randomUUID());
+        otherOwner = users.create("other-" + UUID.randomUUID());
         mvc = MockMvcBuilders.webAppContextSetup(context)
                 .addFilters(context.getBean("springSecurityFilterChain", Filter.class))
                 .build();

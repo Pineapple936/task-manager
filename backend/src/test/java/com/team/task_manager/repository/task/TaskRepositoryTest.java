@@ -37,7 +37,7 @@ class TaskRepositoryTest {
     // Создаёт пользователя внутри откатываемой транзакции
     @BeforeEach
     void setUp() {
-        userId = userRepository.create("task-" + UUID.randomUUID(), "test-hash")
+        userId = userRepository.create("task-" + UUID.randomUUID())
                 .id();
     }
 
@@ -88,7 +88,7 @@ class TaskRepositoryTest {
     // Проверяет выборку только задач, в которых пользователь участвует
     @Test
     void returnsOnlyUserTasksWithoutDuplicates() {
-        Long otherUserId = userRepository.create("other-" + UUID.randomUUID(), "test-hash")
+        Long otherUserId = userRepository.create("other-" + UUID.randomUUID())
                 .id();
         TaskDto shared = createTask("Shared");
         TaskDto other = createTask("Other");

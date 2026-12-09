@@ -7,6 +7,7 @@ import static org.mockito.Mockito.*;
 import com.team.task_manager.controller.error.exception.auth.UsernameAlreadyExistsException;
 import com.team.task_manager.repository.user.entity.UserRole;
 import com.team.task_manager.repository.user.UserRepository;
+import com.team.task_manager.repository.user.credentials.UserCredentialsRepository;
 import com.team.task_manager.repository.user.entity.UserDto;
 import com.team.task_manager.service.security.auth.AuthService;
 import com.team.task_manager.service.security.auth.entity.CredentialsDto;
@@ -17,9 +18,13 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 
 class AuthServiceTest {
     private final UserRepository repository = mock(UserRepository.class);
+    private final UserCredentialsRepository credentialsRepository = mock(
+            UserCredentialsRepository.class
+    );
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
     private final AuthService service = new AuthService(
             repository,
+            credentialsRepository,
             encoder
     );
 
@@ -29,11 +34,10 @@ class AuthServiceTest {
         UserDto savedUser = new UserDto(
                 1L,
                 "egor",
-                "hash",
                 UserRole.USER,
                 null
         );
-        when(repository.create(eq("egor"), anyString())).thenReturn(savedUser);
+        when(repository.create("egor")).thenReturn(savedUser);
 
         UserDto result = service.register(
                 new CredentialsDto(
@@ -43,7 +47,8 @@ class AuthServiceTest {
         );
 
         ArgumentCaptor<String> passwordHash = ArgumentCaptor.forClass(String.class);
-        verify(repository).create(eq("egor"), passwordHash.capture());
+        verify(repository).create("egor");
+        verify(credentialsRepository).create(eq(1L), passwordHash.capture());
         assertEquals(savedUser, result);
         assertEquals(UserRole.USER, result.role());
         assertNotEquals("password123", passwordHash.getValue());
@@ -58,7 +63,6 @@ class AuthServiceTest {
                         new UserDto(
                                 1L,
                                 "egor",
-                                "hash",
                                 UserRole.USER,
                                 null
                         )
@@ -74,6 +78,7 @@ class AuthServiceTest {
                         )
                 )
         );
-        verify(repository, never()).create(anyString(), anyString());
+        verify(repository, never()).create(anyString());
+        verifyNoInteractions(credentialsRepository);
     }
 }

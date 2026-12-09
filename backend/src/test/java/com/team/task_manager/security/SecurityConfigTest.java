@@ -22,6 +22,8 @@ import com.team.task_manager.controller.auth.entity.AuthMapper;
 import com.team.task_manager.controller.error.GlobalExceptionHandler;
 import com.team.task_manager.repository.user.entity.UserRole;
 import com.team.task_manager.repository.user.UserRepository;
+import com.team.task_manager.repository.user.credentials.UserCredentialsRepository;
+import com.team.task_manager.repository.user.credentials.entity.UserCredentialsDto;
 import com.team.task_manager.repository.user.entity.UserDto;
 import com.team.task_manager.service.security.DatabaseAuthenticationProvider;
 import com.team.task_manager.service.security.auth.AuthService;
@@ -59,6 +61,7 @@ class SecurityConfigTest {
     private AnnotationConfigWebApplicationContext context;
     private MockMvc mvc;
     private UserRepository repository;
+    private UserCredentialsRepository credentialsRepository;
 
     @BeforeEach
     void setUp() {
@@ -67,6 +70,7 @@ class SecurityConfigTest {
         context.register(TestConfig.class);
         context.refresh();
         repository = context.getBean(UserRepository.class);
+        credentialsRepository = context.getBean(UserCredentialsRepository.class);
         mvc = MockMvcBuilders.webAppContextSetup(context)
                 .addFilters(context.getBean("springSecurityFilterChain", Filter.class))
                 .build();
@@ -118,12 +122,19 @@ class SecurityConfigTest {
             String body
     ) throws Exception {
         PasswordEncoder encoder = context.getBean(PasswordEncoder.class);
+        when(credentialsRepository.findByUserId(1L)).thenReturn(
+                Optional.of(
+                        new UserCredentialsDto(
+                                1L,
+                                encoder.encode("Password123!")
+                        )
+                )
+        );
         when(repository.findByUsername("egor")).thenReturn(
                 Optional.of(
                         new UserDto(
                                 1L,
                                 "egor",
-                                encoder.encode("Password123!"),
                                 UserRole.USER,
                                 null
                         )
@@ -214,11 +225,10 @@ class SecurityConfigTest {
     // Проверяет запрет назначения ADMIN при регистрации
     @Test
     void registrationCannotAssignAdminRole() throws Exception {
-        when(repository.create(eq("new-user"), anyString())).thenReturn(
+        when(repository.create("new-user")).thenReturn(
                 new UserDto(
                         2L,
                         "new-user",
-                        "hash",
                         UserRole.USER,
                         null
                 )
@@ -234,7 +244,8 @@ class SecurityConfigTest {
                 .andExpect(jsonPath("$.role").value("USER"))
                 .andExpect(jsonPath("$.passwordHash").doesNotExist());
 
-        verify(repository).create(eq("new-user"), anyString());
+        verify(repository).create("new-user");
+        verify(credentialsRepository).create(eq(2L), anyString());
     }
 
     // Проверяет список, создание обычного пользователя и повторное удаление
@@ -245,12 +256,11 @@ class SecurityConfigTest {
         UserDto user = new UserDto(
                 2L,
                 "new-user",
-                "secret-hash",
                 UserRole.USER,
                 null
         );
         when(repository.findAll()).thenReturn(List.of(user));
-        when(repository.create(eq("new-user"), anyString())).thenReturn(user);
+        when(repository.create("new-user")).thenReturn(user);
 
         mvc.perform(get("/admin/users").session(session))
                 .andExpect(status().isOk())
@@ -293,7 +303,6 @@ class SecurityConfigTest {
         UserDto user = new UserDto(
                 2L,
                 "stepa",
-                "hash",
                 UserRole.USER,
                 null
         );
@@ -407,7 +416,7 @@ class SecurityConfigTest {
         )
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").value("VALIDATION_ERROR"));
-        verify(repository, org.mockito.Mockito.never()).create(anyString(), anyString());
+        verify(repository, org.mockito.Mockito.never()).create(anyString());
     }
 
     // Проверяет запрет удаления пользователя с задачами или участием в них
@@ -450,12 +459,19 @@ class SecurityConfigTest {
             UserRole role
     ) throws Exception {
         PasswordEncoder encoder = context.getBean(PasswordEncoder.class);
+        when(credentialsRepository.findByUserId(1L)).thenReturn(
+                Optional.of(
+                        new UserCredentialsDto(
+                                1L,
+                                encoder.encode("Password123!")
+                        )
+                )
+        );
         when(repository.findByUsername("egor")).thenReturn(
                 Optional.of(
                         new UserDto(
                                 1L,
                                 "egor",
-                                encoder.encode("Password123!"),
                                 role,
                                 null
                         )
@@ -497,6 +513,11 @@ class SecurityConfigTest {
         @Bean
         UserRepository userRepository() {
             return mock(UserRepository.class);
+        }
+
+        @Bean
+        UserCredentialsRepository userCredentialsRepository() {
+            return mock(UserCredentialsRepository.class);
         }
 
         @Bean

@@ -36,7 +36,6 @@ class TagServiceTest {
                 new UserDto(
                         7L,
                         "egor",
-                        "hash",
                         UserRole.USER,
                         null
                 )
@@ -299,7 +298,6 @@ class TagServiceTest {
                 new UserDto(
                         7L,
                         "admin",
-                        "hash",
                         UserRole.ADMIN,
                         null
                 )

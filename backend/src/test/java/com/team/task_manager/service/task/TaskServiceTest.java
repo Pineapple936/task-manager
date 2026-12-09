@@ -29,7 +29,6 @@ class TaskServiceTest {
     private static final UserDto ACCESS = new UserDto(
             10L,
             "egor",
-            "hash",
             UserRole.USER,
             null
     );
@@ -595,7 +594,6 @@ class TaskServiceTest {
                 new UserDto(
                         99L,
                         "admin",
-                        "hash",
                         UserRole.ADMIN,
                         null
                 )
@@ -618,7 +616,6 @@ class TaskServiceTest {
                 new UserDto(
                         99L,
                         "admin",
-                        "hash",
                         UserRole.ADMIN,
                         null
                 )
@@ -640,7 +637,6 @@ class TaskServiceTest {
                 new UserDto(
                         99L,
                         "admin",
-                        "hash",
                         UserRole.ADMIN,
                         null
                 )
