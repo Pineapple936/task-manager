@@ -365,6 +365,7 @@ function DependencyGroup({ title, help, choices, selected, otherSelected, onChan
 
 function TaskForm({ task, onSave, onCancel, tags = [], directory, user, allTasks = [], adminCreate = false }) {
   const dialog = useRef(null);
+  const saving = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -416,7 +417,7 @@ function TaskForm({ task, onSave, onCancel, tags = [], directory, user, allTasks
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const name = form.get('name').trim();
-    if (busy) return;
+    if (saving.current || busy) return;
     if (!dependenciesValid) { setError('Измените выбор связей: текущий набор содержит цикл или недоступную задачу.'); return; }
     if (!name) { setError('Введи название задачи.'); return; }
     if (tagName.trim()) { setError('Добавьте введённый тег в задачу кнопкой «Добавить тег в задачу» или очистите поле.'); return; }
@@ -429,9 +430,10 @@ function TaskForm({ task, onSave, onCancel, tags = [], directory, user, allTasks
     const changes = task
       ? Object.fromEntries(Object.entries(values).filter(([key, value]) => value !== task[key]))
       : values;
+    saving.current = true;
     setBusy(true);
     setError('');
-    try { await onSave(changes, { selectedTags, newTags, newMembers: newMembers.filter(member => member.userId !== ownerId || !adminCreate), dependencies, successors, initialBefore, initialAfter, orderedBefore, orderedAfter, ownerId, memberChanges }); } catch (err) { setError(err.message); } finally { setBusy(false); }
+    try { await onSave(changes, { selectedTags, newTags, newMembers: newMembers.filter(member => member.userId !== ownerId || !adminCreate), dependencies, successors, initialBefore, initialAfter, orderedBefore, orderedAfter, ownerId, memberChanges }); } catch (err) { setError(err.message); } finally { saving.current = false; setBusy(false); }
   }
   return <dialog ref={dialog} className="panel task-form-dialog" aria-labelledby="task-form-title"
     onCancel={event => { event.preventDefault(); if (!busy) onCancel(); }}>
@@ -672,7 +674,7 @@ function Insights({ tab, adminUserId, allTasks, listReady, listError, dataRevisi
     {error ? <p role="alert">{error}</p> : !result ? <p role="status">Загружаю…</p> : tab === 'stats'
       ? <TaskStatistics data={result} />
       : <>
-        <ExecutionTime label={tab === 'plan' ? 'Расчёт порядка' : 'Подбор задач'} value={result.executionTimeMs} />
+        {adminUserId != null && <ExecutionTime label={tab === 'plan' ? 'Расчёт порядка' : 'Подбор задач'} value={result.executionTimeMs} />}
         {tab === 'plan' && <div className="row heading"><h2>{selection === null ? 'Порядок всех задач' : 'Порядок выбранных задач'}</h2><span className="task-role">В результате: {result.tasks.length}{listReady ? ' из ' + requested.length : ''}</span></div>}
         <TaskRanking tasks={result.tasks} allTasks={allTasks} showLinks={tab === 'top'}/>
         {tab === 'plan' && listReady && excluded.length > 0 && <section className="box stack"><h3>Не вошли в рекомендуемый порядок ({excluded.length})</h3><p>Сервер исключил эти задачи из расчёта. Обычно это происходит, когда незавершённая предшествующая задача не включена в выбор или недоступна.</p><ul className="record-list">{excluded.map(task => <li key={task.id} className="stack"><span className="record-name">{task.name}</span><TaskDescription taskId={task.id}/></li>)}</ul></section>}
@@ -878,6 +880,9 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
   const [linkTask, setLinkTask] = useState(null);
   const [deleteTask, setDeleteTask] = useState(null);
   const [editor, setEditor] = useState(null);
+  const [saveNotice, setSaveNotice] = useState(null);
+  const [reopeningSavedTask, setReopeningSavedTask] = useState(false);
+  const reopeningRequest = useRef(false);
   const [descriptionRevision, setDescriptionRevision] = useState(0);
   const [query, setQuery] = useState('');
   const [controlsOpen, setControlsOpen] = useState(false);
@@ -1072,7 +1077,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
   }
 
   async function runCardAction(task, action) {
-    if (busy || checkingPermission !== null || statusRequest.current) return;
+    if (busy || reopeningRequest.current || checkingPermission !== null || statusRequest.current) return;
     const knownRole = details?.id === task.id
       ? details.members.find(member => member.userId === user.id)?.role
       : taskRoles[task.id];
@@ -1126,10 +1131,41 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
     }
   }
 
+  // Ошибка обновления списка не должна выглядеть как ошибка записи на сервер.
+  async function refreshAfterSave(id) {
+    const problems = [];
+    if (id != null && details?.id === id) {
+      try { setDetails(await api('/tasks/' + id)); }
+      catch (err) { problems.push('Обновление задачи: ' + err.message); }
+    }
+    try { await reloadTags(); } catch (err) { problems.push('Обновление тегов: ' + err.message); }
+    try { await load(); } catch (err) { problems.push('Обновление списка: ' + err.message); }
+    return problems;
+  }
+
+  async function reopenSavedTask() {
+    if (!saveNotice?.id || reopeningRequest.current || editor) return;
+    const id = saveNotice.id;
+    reopeningRequest.current = true;
+    setReopeningSavedTask(true);
+    try {
+      // Повторно читаем серверное состояние, а не воспроизводим старый запрос создания.
+      const [full, list] = await Promise.all([api('/tasks/' + id), fetchTaskList('/tasks'), reloadTags()]);
+      const role = full.members?.find(member => member.userId === user.id)?.role;
+      if (user.role !== 'ADMIN' && !['owner', 'editor'].includes(role)) throw new Error('Нет прав редактировать эту задачу.');
+      setAllTasks(list.tasks);
+      setTaskRoles(current => ({...current, [id]: role}));
+      setEditor({task: full});
+    } catch (err) {
+      setSaveNotice(current => current?.id === id ? {...current, reopenError: err.message} : current);
+    } finally { reopeningRequest.current = false; setReopeningSavedTask(false); }
+  }
+
   async function save(values, { selectedTags, newTags, newMembers, dependencies, successors, initialBefore, initialAfter, orderedBefore, orderedAfter, memberChanges }) {
     setError('');
     const { status: nextStatus, ...baseValues } = values;
     let saved = editor.task;
+    const creating = !saved;
     // Временный ID 0 используется только для проверки графа до создания задачи.
     const anchor = saved?.id ?? 0;
     const desiredEdges = relativeEdges(anchor, dependencies, successors, orderedBefore, orderedAfter);
@@ -1141,35 +1177,63 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
       dependencyPlan = planDependencyChanges([...list.tasks, current], desiredEdges, removedEdges);
       await checkDependencyPermissions(dependencyPlan, user, saved ? null : anchor);
     }
-    if (saved) {
-      if (Object.keys(baseValues).length) await api('/tasks/' + saved.id, 'PATCH', baseValues);
-    } else saved = await api('/tasks', 'POST', baseValues);
+    try {
+      if (saved) {
+        if (Object.keys(baseValues).length) await api('/tasks/' + saved.id, 'PATCH', baseValues);
+      } else {
+        saved = await api('/tasks', 'POST', baseValues);
+        if (!Number.isSafeInteger(saved?.id) || saved.id < 1) throw new Error('Сервер не вернул идентификатор созданной задачи.');
+      }
+    } catch (err) {
+      // При явном отказе запрос можно исправить в форме. При потере ответа
+      // результат записи неизвестен: не предлагаем отправить POST повторно.
+      if (err.status >= 400 && err.status < 500 && err.status !== 408) throw err;
+      const id = creating ? null : saved.id;
+      const refreshProblems = await refreshAfterSave(id);
+      setSaveNotice({id, title: creating ? 'Не удалось подтвердить создание задачи «' + baseValues.name + '».' : 'Не удалось подтвердить изменение задачи «' + saved.name + '».',
+        problems: [err.message], refreshProblems, uncertain: true});
+      setEditor(null);
+      return;
+    }
+
     const problems = [];
-    const attempt = async (label, action) => { try { return await action(); } catch (err) { problems.push(label + ': ' + err.message); return null; } };
+    const attempt = async (label, action) => {
+      try { return {ok: true, value: await action()}; }
+      catch (err) { problems.push(label + ': ' + err.message); return {ok: false}; }
+    };
     const base = '/tasks/' + saved.id;
     const oldTags = new Set((saved.tags || []).map(tag => tag.id));
     const desired = new Set(selectedTags);
+    const tagNames = new Map([...assignableTags, ...(saved.tags || [])].map(tag => [tag.id, tag.name]));
+    const tagLabel = id => tagNames.has(id) ? '«' + tagNames.get(id) + '»' : '(ID ' + id + ')';
     for (const name of newTags) {
-      const tag = await attempt('Создание тега «' + name + '»', () => api('/tags', 'POST', { name }));
-      if (tag) desired.add(tag.id);
+      const result = await attempt('Создание тега «' + name + '»', () => api('/tags', 'POST', { name }));
+      if (result.ok && result.value?.id != null) { desired.add(result.value.id); tagNames.set(result.value.id, name); }
+      else if (result.ok) problems.push('Не удалось получить ID тега «' + name + '».');
     }
-    for (const id of oldTags) if (!desired.has(id)) await attempt('Удаление тега из задачи', () => api(base + '/tags/' + id, 'DELETE'));
-    for (const id of desired) if (!oldTags.has(id)) await attempt('Добавление тега к задаче', () => api(base + '/tags/' + id, 'POST'));
-    await attempt('Сохранение связей', () => writeDependencyChanges(dependencyPlan, anchor, saved.id));
+    for (const id of oldTags) if (!desired.has(id)) await attempt('Удаление тега ' + tagLabel(id) + ' из задачи', () => api(base + '/tags/' + id, 'DELETE'));
+    for (const id of desired) if (!oldTags.has(id)) await attempt('Добавление тега ' + tagLabel(id) + ' к задаче', () => api(base + '/tags/' + id, 'POST'));
+    const links = await attempt('Сохранение связей', () => writeDependencyChanges(dependencyPlan, anchor, saved.id));
     for (const [id, role] of Object.entries(memberChanges || {})) {
-      await attempt('Изменение доступа участника', () => role === null ? api(base + '/members/' + id, 'DELETE') : api(base + '/members/' + id, 'PATCH', { role }));
+      const member = (saved.members || []).find(item => String(item.userId) === id);
+      await attempt((role === null ? 'Удаление участника ' : 'Изменение роли участника ') + (member?.username || id), () => role === null ? api(base + '/members/' + id, 'DELETE') : api(base + '/members/' + id, 'PATCH', { role }));
     }
-    for (const member of newMembers) await attempt('Добавление участника ' + (member.username || ''), () => api(base + '/members', 'POST', { userId: member.userId, role: member.role }));
+    for (const member of newMembers) await attempt('Добавление участника ' + (member.username || member.userId), () => api(base + '/members', 'POST', { userId: member.userId, role: member.role }));
     if (nextStatus && nextStatus !== saved.status) {
-      try { await api(base, 'PATCH', { status: nextStatus }); setStatusFeedback({ id: saved.id, message: 'Статус сохранён.', success: true }); }
-      catch (err) { problems.push('Статус: ' + err.message); }
+      if (nextStatus === 'completed' && !links.ok) problems.push('Статус не изменён: сначала проверьте несохранённые связи.');
+      else {
+        const result = await attempt('Изменение статуса', () => api(base, 'PATCH', { status: nextStatus }));
+        if (result.ok) setStatusFeedback({ id: saved.id, message: 'Статус сохранён.', success: true });
+      }
     }
-    setEditor(null);
     setDescriptionRevision(n => n + 1);
-    if (details?.id === saved.id) await attempt('Обновление задачи', async () => setDetails(await api(base)));
-    await attempt('Обновление тегов', reloadTags);
-    await attempt('Обновление списка', load);
-    if (problems.length) setError('Основные данные сохранены. Не все операции выполнены: ' + problems.join(' · ') + '. Откройте задачу снова для исправления.');
+    const refreshProblems = await refreshAfterSave(saved.id);
+    setSaveNotice(problems.length || refreshProblems.length ? {
+      id: saved.id,
+      title: 'Задача «' + (baseValues.name || saved.name) + '» ' + (creating ? 'создана.' : 'сохранена.'),
+      problems, refreshProblems
+    } : null);
+    setEditor(null);
   }
 
   const assignableIds = new Set(assignableTags.map(tag => tag.id));
@@ -1180,6 +1244,23 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
     {(allTasks.length > 0 || tab !== 'tasks') && <nav aria-label="Разделы" className="row">{Object.entries({ tasks: 'Задачи', plan: 'Рекомендуемый порядок', top: 'Высший приоритет', stats: 'Статистика', tags: 'Теги' }).map(([key, title]) =>
       <button key={key} aria-pressed={tab === key} className={tab === key ? '' : 'secondary'} onClick={() => onTabChange(key)}>{title}</button>)}</nav>}
     {error && !details && <p role="alert">{error}</p>}
+    {saveNotice && <section className="panel stack" role="alert">
+      <strong>{saveNotice.title}</strong>
+      {saveNotice.uncertain ? <p>{saveNotice.id ? 'Проверьте фактическое состояние задачи перед повторным изменением.' : 'Проверьте список задач и поиск перед повторным созданием, чтобы не получить дубликат.'}</p> : saveNotice.problems.length > 0 && <p>Основные данные сохранены. Некоторые дополнительные операции не подтверждены:</p>}
+      {saveNotice.problems.length > 0 && <ul>{saveNotice.problems.map((problem, index) => <li key={index}>{problem}</li>)}</ul>}
+      {saveNotice.refreshProblems.length > 0 && <><p>Не удалось обновить данные на экране:</p><ul>{saveNotice.refreshProblems.map((problem, index) => <li key={index}>{problem}</li>)}</ul></>}
+      {saveNotice.reopenError && <p>Не удалось открыть задачу: {saveNotice.reopenError}</p>}
+      <div className="row">
+        {saveNotice.id != null && tab === 'tasks' && !routeTaskId && <button type="button" className="secondary" disabled={reopeningSavedTask || busy || !!editor || checkingPermission !== null || statusChanging !== null} onClick={reopenSavedTask}>{reopeningSavedTask ? 'Загружаю…' : 'Открыть задачу для проверки'}</button>}
+        <button type="button" className="secondary" disabled={reopeningSavedTask} onClick={async () => {
+          const notice = saveNotice;
+          setReopeningSavedTask(true);
+          try { const refreshProblems = await refreshAfterSave(notice.id); setSaveNotice(current => current === notice ? {...current, refreshProblems} : current); }
+          finally { setReopeningSavedTask(false); }
+        }}>Обновить данные</button>
+        <button type="button" className="secondary" disabled={reopeningSavedTask} onClick={() => setSaveNotice(null)}>Закрыть</button>
+      </div>
+    </section>}
     {tagsError && tab === 'tasks' && !routeTaskId && <div className="row"><p role="alert">{tagsError}</p><button type="button" className="secondary" onClick={() => reloadTags().catch(() => {})}>Повторить загрузку тегов</button></div>}
     {statusFeedback && (tab !== 'tasks' || routeTaskId || !tasks.some(task => task.id === statusFeedback.id)) && <p className="status-feedback" role={statusFeedback.error ? 'alert' : 'status'}>{statusFeedback.message}</p>}
     {importNotice && <div className="row import-notice" role="status"><span>{importNotice}</span><button type="button" className="secondary" onClick={() => setImportNotice('')}>Закрыть</button></div>}
@@ -1187,13 +1268,13 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
       {!listReady ? (listLoadError || error ? <section className="panel stack"><p role="alert">{listLoadError || error}</p><button className="secondary" onClick={() => load().catch(() => {})}>Повторить загрузку</button></section> : <p role="status">Загружаю задачи…</p>) : !allTasks.length && !listLoadError ? <section className="panel empty-tasks">
         <svg className="empty-icon" viewBox="0 0 80 80" aria-hidden="true"><rect x="16" y="12" width="48" height="60" rx="8" fill="none" stroke="currentColor" strokeWidth="3"/><rect x="29" y="7" width="22" height="12" rx="4" fill="currentColor"/><path d="M25 33h6m6 0h18M25 45h6m6 0h18M25 57h6m6 0h18" stroke="currentColor" strokeWidth="3" strokeLinecap="round"/><circle cx="63" cy="62" r="12" fill="currentColor"/><path d="M57 62h12m-6-6v12" stroke="white" strokeWidth="2"/></svg>
         <h1>У вас пока нет задач</h1><p>Создайте свою первую задачу или загрузите существующие задачи из файла, чтобы начать работу.</p>
-        <div className="row empty-actions"><button onClick={() => setEditor({ task: null })}>+ Добавить задачу</button><ImportTasks onImported={refreshImported} /></div>
+        <div className="row empty-actions"><button disabled={reopeningSavedTask} onClick={() => setEditor({ task: null })}>+ Добавить задачу</button><ImportTasks onImported={refreshImported} /></div>
       </section> : <section className="panel task-tools" aria-labelledby="tasks-heading">
         <div className="row heading task-tools-header">
           <h1 id="tasks-heading">Задачи</h1>
           <div className="row task-tools-actions">
             <ImportTasks onImported={refreshImported} compact />
-            <button type="button" onClick={() => setEditor({ task: null })}>+ Новая задача</button>
+            <button type="button" disabled={reopeningSavedTask} onClick={() => setEditor({ task: null })}>+ Новая задача</button>
           </div>
         </div>
         <section className="task-search" aria-labelledby="search-heading">
@@ -1259,9 +1340,9 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
         </div>
           </div>
         </section>
-        {(Number.isFinite(timings?.list) || Number.isFinite(timings?.search)) && <div className="row">
+        {adminUserId != null && (Number.isFinite(timings?.list) || Number.isFinite(timings?.search)) && <div className="row">
           <ExecutionTime label={timings.listLabel} value={timings.list} />
-          <ExecutionTime label="Поиск по дереву" value={timings.search} />
+          <ExecutionTime label="Поиск по названию (КМП)" value={timings.search} />
         </div>}
       </section>}
       {editor && <TaskForm key={editor.task?.id || 'new'} task={editor.task} tags={assignableTags} directory={user.role === 'ADMIN' ? directory : knownMembers} user={user} allTasks={allTasks} onSave={save} onCancel={() => setEditor(null)} />}
