@@ -458,3 +458,8 @@ button.read-action { color: #652143; }
 .dependency-order-toggle { background:#f7eaf1; border-radius:9px; padding:10px; }
 .dependency-group .check-option { flex-wrap:wrap; }
 .dependency-group .check-option small { margin-left:auto; }
+
+.link-mode-options { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+.link-mode-options button { font-size:.9rem; padding:8px; }
+.chain-preview ul { padding-left:20px; }
+@media (max-width:520px) { .link-mode-options { grid-template-columns:1fr; } }

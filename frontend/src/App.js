@@ -601,6 +601,7 @@ function LinkDialog({ task, allTasks, onClose, onLinked, user }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [selected, setSelected] = useState([task.id]);
+  const [linkMode, setLinkMode] = useState('before');
   const [search, setSearch] = useState('');
   const [snapshot, setSnapshot] = useState(null);
   const [reload, setReload] = useState(0);
@@ -628,27 +629,25 @@ function LinkDialog({ task, allTasks, onClose, onLinked, user }) {
   async function submit(event) {
     event.preventDefault(); if (busy || loading || !snapshot || selected.length < 2) return;
     setBusy(true); setError('');
-    const added = [];
     try {
-      const fresh = new Map();
-      for (const id of selected) fresh.set(id, await api('/tasks/' + id));
-      for (const id of selected.slice(1)) {
-        const role = fresh.get(id).members.find(member => member.userId === user.id)?.role;
-        if (user.role !== 'ADMIN' && !['owner', 'editor'].includes(role)) throw new Error('Нет прав менять задачу «' + fresh.get(id).name + '».');
-      }
-      const edges = planChain(selected, [...currentTasks, ...fresh.values()]);
-      for (const {taskId, dependencyId} of edges) {
-        await api('/tasks/' + taskId + '/dependencies/' + dependencyId, 'POST');
-        added.push(fresh.get(taskId).name);
-      }
+      const [full, list] = await Promise.all([api('/tasks/' + task.id), fetchTaskList('/tasks')]);
+      const graph = [...list.tasks, full];
+      const ids = selected.filter(id => id !== task.id);
+      const requested = linkMode === 'chain'
+        ? planChain(selected, graph)
+        : relativeEdges(task.id, linkMode === 'before' ? ids : [], linkMode === 'after' ? ids : []);
+      const plan = planDependencyChanges(graph, requested);
+      await checkDependencyPermissions(plan, user);
+      await writeDependencyChanges(plan, task.id, task.id);
       await onLinked(task.id);
     } catch (err) {
       let refreshError = '';
       try {
         const [full, list] = await Promise.all([api('/tasks/' + task.id), fetchTaskList('/tasks')]);
         setSnapshot({task:full,tasks:list.tasks});
+        setSelected([task.id]);
       } catch (refreshErr) { setSnapshot(null); refreshError = ' Не удалось обновить связи: ' + refreshErr.message; }
-      setError((added.length ? 'Уже сохранены связи для: ' + added.join(', ') + '. ' : '') + err.message + refreshError + ' Проверьте порядок и повторите при необходимости.');
+      setError(err.message + refreshError + ' Проверьте сохранённые связи и повторите при необходимости.');
       setBusy(false);
     }
   }
@@ -664,7 +663,11 @@ function LinkDialog({ task, allTasks, onClose, onLinked, user }) {
             <small>Сохранённые связи отмечены галочкой и не добавляются повторно. Чтобы убрать связь, откройте «Изменить» у задачи, которая должна выполняться позже, и снимите галочку у предшествующей задачи.</small>
           </>}
         </section>
-        <h3>Добавить новую последовательность</h3><p>Выберите дополнительные задачи и расставьте их в нужном порядке. Каждая следующая задача будет зависеть от предыдущей. Существующие связи сохраняются.</p>
+        <h3>Добавить новые связи</h3>
+        <div className="link-mode-options" role="group" aria-label="Как связать задачи">
+          {[['before','До текущей'],['after','После текущей'],['chain','Строгая цепочка']].map(([value,label]) => <button key={value} type="button" disabled={busy} className={linkMode === value ? '' : 'secondary'} aria-pressed={linkMode === value} onClick={() => setLinkMode(value)}>{label}</button>)}
+        </div>
+        <p>{linkMode === 'before' ? 'Все выбранные задачи должны быть выполнены до текущей. Их взаимный порядок не задаётся.' : linkMode === 'after' ? 'Сначала выполняется текущая задача. Остальные можно выполнять в любом допустимом порядке.' : 'Расставьте текущую и выбранные задачи по порядку. Каждая следующая будет зависеть от предыдущей.'} Существующие связи сохраняются.</p>
         <label>Найти задачу<input type="search" value={search} disabled={busy} onChange={e => setSearch(e.target.value)} placeholder="Название задачи" /></label>
         <div className="box stack chain-picker">
           <div className="row heading"><strong>Доступные задачи</strong><button type="button" className="secondary" disabled={busy || !addable.length} onClick={() => setSelected(ids => [...new Set([...ids, ...addable.map(item => item.id)])])}>{search.trim() ? 'Добавить найденные' : 'Добавить все новые'}</button></div>
@@ -674,9 +677,9 @@ function LinkDialog({ task, allTasks, onClose, onLinked, user }) {
           </div>
           {!addable.length && <small>Нет новых задач для добавления по текущим условиям.</small>}
         </div>
-        <div className="row heading"><strong>Новая последовательность ({selected.length})</strong><button type="button" className="secondary" disabled={busy || selected.length === 1} onClick={() => setSelected([task.id])}>Очистить выбор</button></div>
-        <ol className="chain-list">{selected.map((id,i) => <li className="row" key={id}><span className="record-name"><strong>{i + 1}.</strong> {byId.get(id)?.name || 'Недоступная задача'} {id === task.id && <small>(текущая)</small>}</span><button type="button" className="secondary" aria-label="Переместить выше" disabled={busy || i === 0} onClick={() => move(i,-1)}>↑</button><button type="button" className="secondary" aria-label="Переместить ниже" disabled={busy || i === selected.length - 1} onClick={() => move(i,1)}>↓</button><button type="button" className="secondary" aria-label="Исключить задачу" disabled={busy || id === task.id} onClick={() => setSelected(ids => ids.filter(item => item !== id))}>×</button></li>)}</ol>
-        {selected.length > 1 && <div className="chain-preview"><strong>Будет добавлена цепочка:</strong><p>{selected.map(id => byId.get(id)?.name || 'Недоступная задача').join(' → ')}</p></div>}
+        <div className="row heading"><strong>{linkMode === 'chain' ? 'Новая последовательность' : 'Выбрано новых задач'} ({linkMode === 'chain' ? selected.length : selected.length - 1})</strong><button type="button" className="secondary" disabled={busy || selected.length === 1} onClick={() => setSelected([task.id])}>Очистить выбор</button></div>
+        {linkMode === 'chain' ? <ol className="chain-list">{selected.map((id,i) => <li className="row" key={id}><span className="record-name"><strong>{i + 1}.</strong> {byId.get(id)?.name || 'Недоступная задача'} {id === task.id && <small>(текущая)</small>}</span><button type="button" className="secondary" aria-label="Переместить выше" disabled={busy || i === 0} onClick={() => move(i,-1)}>↑</button><button type="button" className="secondary" aria-label="Переместить ниже" disabled={busy || i === selected.length - 1} onClick={() => move(i,1)}>↓</button><button type="button" className="secondary" aria-label="Исключить задачу" disabled={busy || id === task.id} onClick={() => setSelected(ids => ids.filter(item => item !== id))}>×</button></li>)}</ol> : <ul className="chain-list">{selected.filter(id => id !== task.id).map(id => <li className="row" key={id}><span className="record-name">{byId.get(id)?.name || 'Недоступная задача'}</span><button type="button" className="secondary" disabled={busy} aria-label="Исключить задачу" onClick={() => setSelected(ids => ids.filter(item => item !== id))}>×</button></li>)}</ul>}
+        {selected.length > 1 && <div className="chain-preview"><strong>{linkMode === 'chain' ? 'Будет добавлена цепочка:' : 'Будут добавлены независимые связи:'}</strong>{linkMode === 'chain' ? <p>{selected.map(id => byId.get(id)?.name || 'Недоступная задача').join(' → ')}</p> : <ul>{selected.filter(id => id !== task.id).map(id => <li key={id}>{linkMode === 'before' ? `${byId.get(id)?.name} → ${currentTask.name}` : `${currentTask.name} → ${byId.get(id)?.name}`}</li>)}</ul>}</div>}
       </>}
       {error && <p role="alert">{error}</p>}<div className="row"><button disabled={busy || loading || !snapshot || selected.length < 2}>{busy ? 'Сохраняю…' : 'Сохранить новые связи'}</button><button type="button" className="secondary" disabled={busy} onClick={onClose}>Закрыть</button></div>
     </form>
