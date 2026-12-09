@@ -463,3 +463,7 @@ button.read-action { color: #652143; }
 .link-mode-options button { font-size:.9rem; padding:8px; }
 .chain-preview ul { padding-left:20px; }
 @media (max-width:520px) { .link-mode-options { grid-template-columns:1fr; } }
+
+/* Плашка статуса — настоящий выпадающий список, без отдельной кнопки. */
+select.task-status-picker { font-size:.94rem; min-height:36px; width:auto; padding:5px 28px 5px 12px; border-width:1px; border-style:solid; }
+select.task-status-picker:disabled { opacity:.65; cursor:wait; }

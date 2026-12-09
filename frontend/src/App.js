@@ -226,6 +226,15 @@ function TaskStatus({ status }) {
   return <span className={`task-status task-status-${status}`}>{statuses[status]}</span>;
 }
 
+function TaskStatusPicker({ task, onChange, disabled = false, readOnly = false }) {
+  if (readOnly || !onChange) return <TaskStatus status={task.status}/>;
+  return <select className={`task-status task-status-${task.status} task-status-picker`} value={task.status}
+    aria-label={'Изменить статус задачи «' + task.name + '»'} title="Изменить статус" disabled={disabled}
+    onChange={event => onChange(task, event.target.value)}>
+    {Object.entries(statuses).map(([key,title]) => <option key={key} value={key}>{title}</option>)}
+  </select>;
+}
+
 function Auth({ onLogin, register, onSwitch }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -424,10 +433,10 @@ function MemberPicker({ users, selectedIds = [], onAdd, busy, allowManualId = fa
   </div>;
 }
 
-function TaskDetails({ task, onClose }) {
+function TaskDetails({ task, onClose, onStatusChange, statusBusy, readOnly }) {
   return <section className="panel stack task-detail-page" aria-labelledby="task-details-title">
     <header className="row heading"><h1 id="task-details-title">{task.name}</h1><button type="button" className="secondary" onClick={onClose}>К списку задач</button></header>
-    <div className="row"><TaskStatus status={task.status}/><span className="task-role">Приоритет {task.priority}</span></div>
+    <div className="row"><TaskStatusPicker task={task} onChange={onStatusChange} disabled={statusBusy} readOnly={readOnly}/><span className="task-role">Приоритет {task.priority}</span></div>
     <dl className="detail-meta"><div><dt>Срок выполнения</dt><dd>{task.deadline ? new Date(task.deadline).toLocaleString('ru-RU') : 'Не указан'}</dd></div><div><dt>Дата создания</dt><dd>{task.createdAt ? new Date(task.createdAt).toLocaleString('ru-RU') : 'Не указана'}</dd></div></dl>
     <h2>Описание</h2><p className="note">{task.description || 'У задачи пока нет описания.'}</p>
     <h2>Предшествующие задачи</h2>{task.dependencies.length ? <ul className="record-list">{task.dependencies.map(dep => <li className="row" key={dep.id}><span className="record-name">{dep.name}</span><TaskStatus status={dep.status}/></li>)}</ul> : <p>Нет зависимостей.</p>}
@@ -482,7 +491,7 @@ function TaskLinkSummary({ task, allTasks }) {
   </section>;
 }
 
-function TaskRanking({ tasks, isPlan }) {
+function TaskRanking({ tasks, isPlan, onStatusChange, statusBusy, taskRoles, isAdmin }) {
   if (!tasks.length) return <p className="insight-empty">Задач пока нет.</p>;
   return <ol className="ranking-list" role="list">
     {tasks.map((task, index) => <li key={task.id}>
@@ -490,7 +499,7 @@ function TaskRanking({ tasks, isPlan }) {
       <div className="ranking-task">
         <div className="row"><h2 className="task-name">{task.name}</h2><BlockedIndicator task={task}/></div>
         <div className="row">
-          <TaskStatus status={task.status} />
+          <TaskStatusPicker task={task} onChange={onStatusChange} disabled={statusBusy} readOnly={!isAdmin && taskRoles[task.id] === 'viewer'}/>
           <span className="task-role">Приоритет {task.priority}</span>
         </div>
         <TaskDescription taskId={task.id}/>
@@ -527,7 +536,7 @@ function TaskStatistics({ data }) {
   </>;
 }
 
-function Insights({ tab, adminUserId, allTasks, listReady, listError }) {
+function Insights({ tab, adminUserId, allTasks, listReady, listError, onStatusChange, statusBusy, taskRoles, dataRevision }) {
   const [algorithm, setAlgorithm] = useState('BST');
   const [count, setCount] = useState(5);
   const [countInput, setCountInput] = useState('5');
@@ -557,7 +566,7 @@ function Insights({ tab, adminUserId, allTasks, listReady, listError }) {
     request.then(data => { if (active) setResult(data); })
       .catch(err => { if (active) setError(err.message); });
     return () => { active = false; controller.abort(); };
-  }, [tab, algorithm, count, adminUserId, selection, revision]);
+  }, [tab, algorithm, count, adminUserId, selection, revision, dataRevision]);
   return <section className="panel stack">
     <h1>{tab === 'plan' ? 'Рекомендуемый порядок' : tab === 'top' ? 'Высший приоритет' : 'Статистика'}</h1>
     {tab === 'plan' && <section className="recommendation-controls stack" aria-labelledby="recommendation-heading">
@@ -589,7 +598,7 @@ function Insights({ tab, adminUserId, allTasks, listReady, listError }) {
       : <>
         <ExecutionTime label={tab === 'plan' ? 'Расчёт порядка' : 'Подбор задач'} value={result.executionTimeMs} />
         {tab === 'plan' && <div className="row heading"><h2>{selection === null ? 'Порядок всех задач' : 'Порядок выбранных задач'}</h2><span className="task-role">В результате: {result.tasks.length}{listReady ? ' из ' + requested.length : ''}</span></div>}
-        <TaskRanking tasks={result.tasks} isPlan={tab === 'plan'} />
+        <TaskRanking tasks={result.tasks} isPlan={tab === 'plan'} onStatusChange={onStatusChange} statusBusy={statusBusy} taskRoles={taskRoles} isAdmin={adminUserId != null}/>
         {tab === 'plan' && listReady && excluded.length > 0 && <section className="box stack"><h3>Не вошли в рекомендуемый порядок ({excluded.length})</h3><p>Сервер исключил эти задачи из расчёта. Обычно это происходит, когда незавершённая предшествующая задача не включена в выбор или недоступна.</p><ul className="record-list">{excluded.map(task => <li key={task.id} className="row"><span className="record-name">{task.name}</span><BlockedIndicator task={task}/><TaskDescription taskId={task.id}/></li>)}</ul></section>}
       </>}
   </section>;
@@ -775,6 +784,9 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [statusFeedback, setStatusFeedback] = useState(null);
+  const [statusChanging, setStatusChanging] = useState(null);
+  const statusRequest = useRef(false);
+  const [insightsRevision, setInsightsRevision] = useState(0);
   const [importNotice, setImportNotice] = useState('');
   const [taskRoles, setTaskRoles] = useState({});
   const [permissionFeedback, setPermissionFeedback] = useState(null);
@@ -900,8 +912,31 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
     setError('');
   }
 
+  async function changeTaskStatus(task, nextStatus) {
+    if (statusRequest.current || busy || checkingPermission !== null || task.status === nextStatus || !Object.hasOwn(statuses, nextStatus)) return;
+    statusRequest.current = true;
+    setStatusChanging(task.id);
+    setStatusFeedback(null);
+    try {
+      const members = await api('/tasks/' + task.id + '/members');
+      const role = members.find(member => member.userId === user.id)?.role;
+      setTaskRoles(current => ({...current, [task.id]: role}));
+      if (user.role !== 'ADMIN' && !['owner', 'editor'].includes(role)) throw new Error('Изменять статус может только владелец или редактор задачи.');
+      // Сервер проверяет, можно ли завершить задачу с её текущими зависимостями.
+      await api('/tasks/' + task.id, 'PATCH', {status: nextStatus});
+      const update = item => ({...item, status: item.id === task.id ? nextStatus : item.status,
+        dependencies: (item.dependencies || []).map(dep => dep.id === task.id ? {...dep,status:nextStatus} : dep)});
+      setTasks(rows => rows.map(update)); setAllTasks(rows => rows.map(update));
+      setDetails(current => current ? update(current) : current);
+      setStatusFeedback({id:task.id, message:'Статус сохранён.', success:true});
+      setInsightsRevision(n => n+1);
+      try { await load(); } catch (err) { setError('Статус сохранён, но не удалось обновить список: ' + err.message); }
+    } catch (err) { setStatusFeedback({id:task.id, message:err.message, error:true}); }
+    finally { statusRequest.current = false; setStatusChanging(null); }
+  }
+
   async function runCardAction(task, action) {
-    if (busy || checkingPermission !== null) return;
+    if (busy || checkingPermission !== null || statusRequest.current) return;
     const knownRole = details?.id === task.id
       ? details.members.find(member => member.userId === user.id)?.role
       : taskRoles[task.id];
@@ -1006,8 +1041,9 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
     {(allTasks.length > 0 || tab !== 'tasks') && <nav aria-label="Разделы" className="row">{Object.entries({ tasks: 'Задачи', plan: 'Рекомендуемый порядок', top: 'Высший приоритет', stats: 'Статистика', tags: 'Теги' }).map(([key, title]) =>
       <button key={key} aria-pressed={tab === key} className={tab === key ? '' : 'secondary'} onClick={() => onTabChange(key)}>{title}</button>)}</nav>}
     {error && !details && <p role="alert">{error}</p>}
+    {statusFeedback && (tab !== 'tasks' || routeTaskId || !tasks.some(task => task.id === statusFeedback.id)) && <p className="status-feedback" role={statusFeedback.error ? 'alert' : 'status'}>{statusFeedback.message}</p>}
     {importNotice && <div className="row import-notice" role="status"><span>{importNotice}</span><button type="button" className="secondary" onClick={() => setImportNotice('')}>Закрыть</button></div>}
-    {routeTaskId ? (details ? <TaskDetails task={details} onClose={closeDetails}/> : <section className="panel stack"><p role={error ? 'alert' : 'status'}>{error || 'Загружаю задачу…'}</p><button className="secondary" onClick={closeDetails}>К списку задач</button></section>) : tab === 'tags' ? <TagManager onChanged={async () => { setTags(await api('/tags')); await load(); }} /> : tab !== 'tasks' ? <Insights key={tab} tab={tab} adminUserId={adminUserId} allTasks={allTasks} listReady={listReady} listError={!listReady ? error : null} /> : <>
+    {routeTaskId ? (details ? <TaskDetails task={details} onClose={closeDetails} onStatusChange={changeTaskStatus} statusBusy={statusChanging !== null || busy} readOnly={user.role !== 'ADMIN' && !['owner','editor'].includes(details.members.find(member => member.userId === user.id)?.role)}/> : <section className="panel stack"><p role={error ? 'alert' : 'status'}>{error || 'Загружаю задачу…'}</p><button className="secondary" onClick={closeDetails}>К списку задач</button></section>) : tab === 'tags' ? <TagManager onChanged={async () => { setTags(await api('/tags')); await load(); }} /> : tab !== 'tasks' ? <Insights key={tab} tab={tab} adminUserId={adminUserId} allTasks={allTasks} listReady={listReady} listError={!listReady ? error : null} onStatusChange={changeTaskStatus} statusBusy={statusChanging !== null || busy} taskRoles={taskRoles} dataRevision={insightsRevision}/> : <>
       {!listReady ? (error ? <button className="secondary" onClick={() => load().catch(err => setError(err.message))}>Повторить загрузку</button> : <p role="status">Загружаю задачи…</p>) : !allTasks.length ? <section className="panel empty-tasks">
         <svg className="empty-icon" viewBox="0 0 80 80" aria-hidden="true"><rect x="16" y="12" width="48" height="60" rx="8" fill="none" stroke="currentColor" strokeWidth="3"/><rect x="29" y="7" width="22" height="12" rx="4" fill="currentColor"/><path d="M25 33h6m6 0h18M25 45h6m6 0h18M25 57h6m6 0h18" stroke="currentColor" strokeWidth="3" strokeLinecap="round"/><circle cx="63" cy="62" r="12" fill="currentColor"/><path d="M57 62h12m-6-6v12" stroke="white" strokeWidth="2"/></svg>
         <h1>У вас пока нет задач</h1><p>Создайте свою первую задачу или загрузите существующие задачи из файла, чтобы начать работу.</p>
@@ -1086,7 +1122,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
             {roleLabels[role] && <span className="task-role">Твоя роль: {roleLabels[role]}</span>}
           </div>
           <div className="row task-card-meta">
-            <TaskStatus status={task.status} />
+            <TaskStatusPicker task={task} onChange={changeTaskStatus} disabled={busy || statusChanging !== null || checkingPermission !== null} readOnly={user.role !== 'ADMIN' && role === 'viewer'}/>
             <span className="task-role">Приоритет {task.priority}</span>
             <span>{task.deadline ? 'Срок: ' + new Date(task.deadline).toLocaleString('ru-RU') : 'Без срока'}</span>
             {statusFeedback?.id === task.id && <p role={statusFeedback.error ? 'alert' : 'status'} className="status-feedback">
