@@ -220,14 +220,30 @@ const serverSortFields = new Set(['PRIORITY', 'DEADLINE', 'NAME']);
 const collator = new Intl.Collator('ru', { numeric: true, sensitivity: 'base' });
 function sortClientTasks(tasks, field, direction) {
   if (!['CREATED_AT', 'TAGS'].includes(field)) return tasks;
-  const value = task => field === 'CREATED_AT' ? (task.createdAt ? Date.parse(task.createdAt) : null) : (task.tags?.length ? task.tags.map(tag => tag.name).sort(collator.compare).join(', ') : null);
-  return [...tasks].sort((a,b) => {
-    const av = value(a), bv = value(b);
-    if (av == null || Number.isNaN(av)) return bv == null || Number.isNaN(bv) ? 0 : 1;
-    if (bv == null || Number.isNaN(bv)) return -1;
-    const diff = field === 'CREATED_AT' ? av - bv : collator.compare(av,bv);
-    return direction === 'DESC' ? -diff : diff;
-  });
+  // Вычисляем ключи один раз; отсутствующие значения всегда оставляем в конце.
+  const value = task => {
+    if (field === 'CREATED_AT') {
+      const timestamp = task.createdAt ? Date.parse(task.createdAt) : NaN;
+      return Number.isFinite(timestamp) ? timestamp : null;
+    }
+    const names = (task.tags || []).map(tag => tag.name).filter(name => typeof name === 'string' && name.trim()).sort(collator.compare);
+    return names.length ? names : null;
+  };
+  const compareTags = (a, b) => {
+    for (let i = 0; i < Math.min(a.length, b.length); i++) {
+      const diff = collator.compare(a[i], b[i]);
+      if (diff) return diff;
+    }
+    return a.length - b.length;
+  };
+  return tasks.map((task, index) => ({task, index, key: value(task)})).sort((a, b) => {
+    if (a.key === null || b.key === null) {
+      if (a.key === b.key) return a.index - b.index;
+      return a.key === null ? 1 : -1;
+    }
+    const diff = field === 'CREATED_AT' ? a.key - b.key : compareTags(a.key, b.key);
+    return (direction === 'DESC' ? -diff : diff) || a.index - b.index;
+  }).map(item => item.task);
 }
 
 // Компоненты интерфейса.
@@ -866,6 +882,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
   const [query, setQuery] = useState('');
   const [controlsOpen, setControlsOpen] = useState(false);
   const [listLoading, setListLoading] = useState(true);
+  const [listLoadError, setListLoadError] = useState('');
   const loadController = useRef(null);
   const [status, setStatus] = useState('');
   const [priority, setPriority] = useState('');
@@ -894,6 +911,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
     loadController.current = controller;
     const request = ++requestNumber.current;
     setListLoading(true);
+    setListLoadError('');
     setTimings(null);
     const params = new URLSearchParams();
     if (status) params.set('status', status);
@@ -928,7 +946,10 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
       setTasks(sortClientTasks(visible, sort, direction));
       setTimings({ listLabel, list: list.executionTimeMs, search: matches?.executionTimeMs });
     } catch (err) {
-      if (err.name !== 'AbortError' && request === requestNumber.current) throw err;
+      if (err.name !== 'AbortError' && request === requestNumber.current) {
+        setListLoadError(err.message);
+        throw err;
+      }
     } finally { if (request === requestNumber.current) setListLoading(false); }
   }, [status, tagFilter, priority, deadlineFrom, deadlineTo, invalidDateRange, sort, direction, sortAlgorithm, query, adminUserId]);
 
@@ -943,6 +964,8 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
       if (request !== tagRequest.current) return;
       setAssignableTags(assignable);
       setVisibleTags([...visible].sort((a, b) => a.name.localeCompare(b.name, 'ru') || a.id - b.id));
+      // Сбросить фильтр только после успешной загрузки, если тег больше недоступен.
+      setTagFilter(current => current && !visible.some(tag => String(tag.id) === current) ? '' : current);
       setTagsError('');
     } catch (err) {
       if (request !== tagRequest.current) return;
@@ -957,7 +980,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
   }, [reloadTags, tab]);
   useEffect(() => {
     setListLoading(true);
-    const timer = setTimeout(() => { setError(''); load().catch(err => setError(err.message)); }, query.trim() ? 250 : 0);
+    const timer = setTimeout(() => { setError(''); load().catch(() => {}); }, query.trim() ? 250 : 0);
     return () => { clearTimeout(timer); loadController.current?.abort(); requestNumber.current += 1; };
   }, [load, query, tab]);
 
@@ -1160,8 +1183,8 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
     {tagsError && tab === 'tasks' && !routeTaskId && <div className="row"><p role="alert">{tagsError}</p><button type="button" className="secondary" onClick={() => reloadTags().catch(() => {})}>Повторить загрузку тегов</button></div>}
     {statusFeedback && (tab !== 'tasks' || routeTaskId || !tasks.some(task => task.id === statusFeedback.id)) && <p className="status-feedback" role={statusFeedback.error ? 'alert' : 'status'}>{statusFeedback.message}</p>}
     {importNotice && <div className="row import-notice" role="status"><span>{importNotice}</span><button type="button" className="secondary" onClick={() => setImportNotice('')}>Закрыть</button></div>}
-    {routeTaskId ? (details ? <TaskDetails task={details} onClose={closeDetails} onStatusChange={changeTaskStatus} statusBusy={statusChanging !== null || busy} readOnly={user.role !== 'ADMIN' && !['owner','editor'].includes(details.members.find(member => member.userId === user.id)?.role)}/> : <section className="panel stack"><p role={error ? 'alert' : 'status'}>{error || 'Загружаю задачу…'}</p><button className="secondary" onClick={closeDetails}>К списку задач</button></section>) : tab === 'tags' ? <TagManager onChanged={async () => { await Promise.all([reloadTags(), load()]); }} /> : tab !== 'tasks' ? <Insights key={tab} tab={tab} adminUserId={adminUserId} allTasks={allTasks} listReady={listReady} listError={!listReady ? error : null} dataRevision={insightsRevision}/> : <>
-      {!listReady ? (error ? <button className="secondary" onClick={() => load().catch(err => setError(err.message))}>Повторить загрузку</button> : <p role="status">Загружаю задачи…</p>) : !allTasks.length ? <section className="panel empty-tasks">
+    {routeTaskId ? (details ? <TaskDetails task={details} onClose={closeDetails} onStatusChange={changeTaskStatus} statusBusy={statusChanging !== null || busy} readOnly={user.role !== 'ADMIN' && !['owner','editor'].includes(details.members.find(member => member.userId === user.id)?.role)}/> : <section className="panel stack"><p role={error ? 'alert' : 'status'}>{error || 'Загружаю задачу…'}</p><button className="secondary" onClick={closeDetails}>К списку задач</button></section>) : tab === 'tags' ? <TagManager onChanged={async () => { await Promise.all([reloadTags(), load()]); }} /> : tab !== 'tasks' ? <Insights key={tab} tab={tab} adminUserId={adminUserId} allTasks={allTasks} listReady={listReady} listError={!listReady ? listLoadError || error : null} dataRevision={insightsRevision}/> : <>
+      {!listReady ? (listLoadError || error ? <section className="panel stack"><p role="alert">{listLoadError || error}</p><button className="secondary" onClick={() => load().catch(() => {})}>Повторить загрузку</button></section> : <p role="status">Загружаю задачи…</p>) : !allTasks.length && !listLoadError ? <section className="panel empty-tasks">
         <svg className="empty-icon" viewBox="0 0 80 80" aria-hidden="true"><rect x="16" y="12" width="48" height="60" rx="8" fill="none" stroke="currentColor" strokeWidth="3"/><rect x="29" y="7" width="22" height="12" rx="4" fill="currentColor"/><path d="M25 33h6m6 0h18M25 45h6m6 0h18M25 57h6m6 0h18" stroke="currentColor" strokeWidth="3" strokeLinecap="round"/><circle cx="63" cy="62" r="12" fill="currentColor"/><path d="M57 62h12m-6-6v12" stroke="white" strokeWidth="2"/></svg>
         <h1>У вас пока нет задач</h1><p>Создайте свою первую задачу или загрузите существующие задачи из файла, чтобы начать работу.</p>
         <div className="row empty-actions"><button onClick={() => setEditor({ task: null })}>+ Добавить задачу</button><ImportTasks onImported={refreshImported} /></div>
@@ -1178,7 +1201,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
             <div className="task-search-field"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.5 4.5"/></svg>
             <input type="search" aria-label="Поиск по названию" placeholder="Введите название задачи…"
               value={query} onChange={event => { if (event.target.value === query) return; loadController.current?.abort(); requestNumber.current += 1; setListLoading(true); setQuery(event.target.value); }} /></div>
-            <div className="task-search-info"><small>{listLoading ? 'Поиск и загрузка…' : `Найдено: ${tasks.length} из ${allTasks.length}`}</small></div>
+            <div className="task-search-info"><small>{listLoading ? 'Поиск и загрузка…' : listLoadError ? 'Не удалось обновить результаты' : `Найдено: ${tasks.length} из ${allTasks.length}`}</small></div>
           </section>
         <section className="task-tools-disclosure">
           <button type="button" className="secondary task-controls-toggle" aria-expanded={controlsOpen} aria-controls="task-tools-controls" onClick={() => setControlsOpen(value => !value)}>
@@ -1242,9 +1265,10 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
         </div>}
       </section>}
       {editor && <TaskForm key={editor.task?.id || 'new'} task={editor.task} tags={assignableTags} directory={user.role === 'ADMIN' ? directory : knownMembers} user={user} allTasks={allTasks} onSave={save} onCancel={() => setEditor(null)} />}
-      {listReady && !listLoading && allTasks.length > 0 && !tasks.length && <p className="panel">По выбранным условиям задачи не найдены.</p>}
+      {listReady && !listLoading && listLoadError && <section className="panel stack"><p role="alert">Не удалось загрузить список задач: {listLoadError}</p><button type="button" className="secondary" onClick={() => load().catch(() => {})}>Повторить загрузку</button></section>}
+      {listReady && !listLoading && !listLoadError && allTasks.length > 0 && !tasks.length && <p className="panel">По выбранным условиям задачи не найдены.</p>}
       <div className="task-results stack" aria-busy={listLoading}>
-      {tasks.map(task => {
+      {(listLoadError ? [] : tasks).map(task => {
         const expanded = details?.id === task.id;
         const role = expanded ? details.members.find(member => member.userId === user.id)?.role : taskRoles[task.id];
         return <article className="panel stack task-card" key={task.id}>
