@@ -432,3 +432,16 @@ button.read-action { color: #652143; }
 @media (max-width:850px) { .task-tools-controls .task-filter-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 @media (max-width:650px) { .task-tools-grid.task-tools-controls { grid-template-columns:1fr; } }
 @media (max-width:420px) { .task-tools-controls .task-filter-grid { grid-template-columns:1fr; } }
+
+/* Сохранённые связи отделены от новой цепочки. */
+.chain-dialog { width:min(760px, calc(100% - 32px)); }
+.chain-current { color:#72596a; overflow-wrap:anywhere; }
+.chain-existing { display:grid; gap:10px; padding:16px; border:1px solid #e7bfd4; background:#fffafd; border-radius:12px; }
+.chain-existing-group { display:grid; gap:5px; }
+.chain-existing-group ul { padding-left:20px; overflow-wrap:anywhere; }
+.chain-existing-group small,.chain-existing > small { color:#72596a; }
+.chain-saved { background:#f4edf1 !important; border-color:#e1cbd8 !important; }
+.chain-saved small { color:#72596a; text-align:right; flex:0 1 auto; }
+.chain-preview { padding:12px; background:#f7eaf1; border-radius:10px; overflow-wrap:anywhere; }
+.chain-picker .check-option { flex-wrap:wrap; }
+.chain-picker .record-name { min-width:0; }

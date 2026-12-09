@@ -112,6 +112,14 @@ function planChain(selected, tasks) {
   return edges;
 }
 
+
+// Связи направленные: dependency выполняется перед task.
+function directLinks(task, tasks) {
+  const before = [...new Map((task.dependencies || []).map(dep => [dep.id, dep])).values()];
+  const after = [...new Map(tasks.filter(item => item.id !== task.id && (item.dependencies || []).some(dep => dep.id === task.id)).map(item => [item.id, item])).values()];
+  return { before, after };
+}
+
 // Only PRIORITY, DEADLINE and NAME are supported by the server's TaskSortField enum.
 const serverSortFields = new Set(['PRIORITY', 'DEADLINE', 'NAME']);
 const collator = new Intl.Collator('ru', { numeric: true, sensitivity: 'base' });
@@ -485,49 +493,87 @@ function Insights({ tab, adminUserId, allTasks, listReady, listError }) {
 function LinkDialog({ task, allTasks, onClose, onLinked, user }) {
   const dialog = useRef(null);
   const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [selected, setSelected] = useState([task.id]);
   const [search, setSearch] = useState('');
-  const byId = new Map(allTasks.map(item => [item.id, item]));
-  const choices = allTasks.filter(item => !selected.includes(item.id) && item.name.toLocaleLowerCase('ru').includes(search.trim().toLocaleLowerCase('ru')));
+  const [snapshot, setSnapshot] = useState(null);
+  const [reload, setReload] = useState(0);
+  const currentTask = snapshot?.task || task;
+  const currentTasks = snapshot?.tasks || allTasks;
+  const {before, after} = directLinks(currentTask, currentTasks);
+  const beforeIds = new Set(before.map(item => item.id));
+  const afterIds = new Set(after.map(item => item.id));
+  const existing = new Set([...beforeIds, ...afterIds]);
+  const byId = new Map([...before, ...after, ...currentTasks, currentTask].map(item => [item.id, item]));
+  const choices = [...byId.values()].filter(item => item.id !== task.id && (existing.has(item.id) || selected.includes(item.id) || item.name.toLocaleLowerCase('ru').includes(search.trim().toLocaleLowerCase('ru'))));
+  const addable = choices.filter(item => !existing.has(item.id) && !selected.includes(item.id));
   useEffect(() => { const element = dialog.current; element.showModal(); return () => element.close(); }, []);
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true); setError('');
+    Promise.all([api('/tasks/' + task.id, 'GET', undefined, controller.signal), fetchTaskList('/tasks', controller.signal)])
+      .then(([full, list]) => { if (!controller.signal.aborted) { setSnapshot({task:full,tasks:list.tasks}); setLoading(false); } })
+      .catch(err => { if (!controller.signal.aborted) { setSnapshot(null); setLoading(false); setError(err.message); } });
+    return () => controller.abort();
+  }, [task.id, reload]);
   function move(index, delta) {
     setSelected(items => { const next = [...items]; [next[index], next[index + delta]] = [next[index + delta], next[index]]; return next; });
   }
   async function submit(event) {
-    event.preventDefault(); if (busy || selected.length < 2) return;
+    event.preventDefault(); if (busy || loading || !snapshot || selected.length < 2) return;
     setBusy(true); setError('');
     const added = [];
     try {
-      // A → B means B depends on A. Verify every edge's destination is editable before writes.
       const fresh = new Map();
       for (const id of selected) fresh.set(id, await api('/tasks/' + id));
       for (const id of selected.slice(1)) {
         const role = fresh.get(id).members.find(member => member.userId === user.id)?.role;
         if (user.role !== 'ADMIN' && !['owner', 'editor'].includes(role)) throw new Error('Нет прав менять задачу «' + fresh.get(id).name + '».');
       }
-      const edges = planChain(selected, [...allTasks, ...fresh.values()]);
+      const edges = planChain(selected, [...currentTasks, ...fresh.values()]);
       for (const {taskId, dependencyId} of edges) {
         await api('/tasks/' + taskId + '/dependencies/' + dependencyId, 'POST');
         added.push(fresh.get(taskId).name);
       }
       await onLinked(task.id);
     } catch (err) {
-      setError((added.length ? 'Уже сохранены связи для: ' + added.join(', ') + '. ' : '') + err.message + ' Проверьте порядок и повторите при необходимости.');
+      let refreshError = '';
+      try {
+        const [full, list] = await Promise.all([api('/tasks/' + task.id), fetchTaskList('/tasks')]);
+        setSnapshot({task:full,tasks:list.tasks});
+      } catch (refreshErr) { setSnapshot(null); refreshError = ' Не удалось обновить связи: ' + refreshErr.message; }
+      setError((added.length ? 'Уже сохранены связи для: ' + added.join(', ') + '. ' : '') + err.message + refreshError + ' Проверьте порядок и повторите при необходимости.');
       setBusy(false);
     }
   }
   return <dialog ref={dialog} className="panel link-dialog chain-dialog" aria-labelledby="link-title" onCancel={e => {e.preventDefault(); if (!busy) onClose();}}>
-    <form className="stack" onSubmit={submit}><h2 id="link-title">Порядок выполнения задач</h2><p>Выберите не менее двух задач и расставьте их в нужном порядке. Каждая следующая задача будет зависеть от предыдущей.</p>
-      <label>Найти задачу<input type="search" value={search} disabled={busy} onChange={e => setSearch(e.target.value)} placeholder="Название задачи" /></label>
-      <div className="box stack chain-picker">
-        <div className="row heading"><strong>Доступные задачи</strong><button type="button" className="secondary" disabled={busy || !choices.length} onClick={() => setSelected(ids => [...new Set([...ids, ...choices.map(item => item.id)])])}>{search.trim() ? 'Добавить найденные' : 'Добавить все'}</button></div>
-        {choices.length ? <div className="choice-list recommendation-choices">{choices.map(item => <label key={item.id} className="check-option"><input type="checkbox" checked={false} disabled={busy} onChange={() => setSelected(ids => [...new Set([...ids,item.id])])}/><span className="record-name">{item.name}</span><TaskStatus status={item.status}/></label>)}</div> : <p>{search.trim() ? 'По этому названию нет доступных задач.' : 'Все доступные задачи уже выбраны.'}</p>}
-        <small>Отмеченные задачи добавляются в последовательность ниже. Порядок можно изменить стрелками.</small>
-      </div>
-      <div className="row heading"><strong>Выбрано задач: {selected.length}</strong><button type="button" className="secondary" disabled={busy || !selected.length} onClick={() => setSelected([])}>Очистить</button></div>
-      <ol className="chain-list">{selected.map((id,i) => <li className="row" key={id}><span className="record-name">{i + 1}. {byId.get(id)?.name || task.name}</span><button type="button" className="secondary" aria-label="Переместить выше" disabled={busy || i === 0} onClick={() => move(i,-1)}>↑</button><button type="button" className="secondary" aria-label="Переместить ниже" disabled={busy || i === selected.length - 1} onClick={() => move(i,1)}>↓</button><button type="button" className="secondary" aria-label="Исключить задачу" disabled={busy} onClick={() => setSelected(ids => ids.filter(item => item !== id))}>×</button></li>)}</ol>
-      {error && <p role="alert">{error}</p>}<div className="row"><button disabled={busy || selected.length < 2}>{busy ? 'Сохраняю…' : 'Сохранить связи'}</button><button type="button" className="secondary" disabled={busy} onClick={onClose}>Закрыть</button></div>
+    <form className="stack" onSubmit={submit}>
+      <h2 id="link-title">Связи задачи</h2><p className="chain-current">Текущая задача: <strong>{currentTask.name}</strong></p>
+      {loading ? <p role="status">Загружаю актуальные связи…</p> : !snapshot ? <button type="button" className="secondary" onClick={() => setReload(n => n + 1)}>Повторить загрузку</button> : <>
+        <section className="chain-existing" aria-label="Сохранённые связи">
+          <h3>Уже связанные задачи</h3>
+          {!existing.size ? <p>Прямых связей пока нет.</p> : <>
+            <div className="chain-existing-group"><strong>Выполнить до этой задачи</strong>{before.length ? <ul>{before.map(item => <li key={item.id}>{item.name} <span aria-hidden="true">→</span> {currentTask.name}</li>)}</ul> : <small>Нет предшествующих задач.</small>}</div>
+            <div className="chain-existing-group"><strong>Выполнить после этой задачи</strong>{after.length ? <ul>{after.map(item => <li key={item.id}>{currentTask.name} <span aria-hidden="true">→</span> {item.name}</li>)}</ul> : <small>Нет последующих доступных задач.</small>}</div>
+            <small>Сохранённые связи отмечены галочкой и не добавляются повторно. Чтобы убрать связь, откройте «Изменить» у задачи, которая должна выполняться позже, и снимите галочку у предшествующей задачи.</small>
+          </>}
+        </section>
+        <h3>Добавить новую последовательность</h3><p>Выберите дополнительные задачи и расставьте их в нужном порядке. Каждая следующая задача будет зависеть от предыдущей. Существующие связи сохраняются.</p>
+        <label>Найти задачу<input type="search" value={search} disabled={busy} onChange={e => setSearch(e.target.value)} placeholder="Название задачи" /></label>
+        <div className="box stack chain-picker">
+          <div className="row heading"><strong>Доступные задачи</strong><button type="button" className="secondary" disabled={busy || !addable.length} onClick={() => setSelected(ids => [...new Set([...ids, ...addable.map(item => item.id)])])}>{search.trim() ? 'Добавить найденные' : 'Добавить все новые'}</button></div>
+          <div className="choice-list recommendation-choices">
+            <label className="check-option chain-saved"><input type="checkbox" checked disabled/><span className="record-name">{currentTask.name}</span><small>Текущая</small></label>
+            {choices.map(item => <label key={item.id} className={'check-option' + (existing.has(item.id) ? ' chain-saved' : '')}><input type="checkbox" checked={existing.has(item.id) || selected.includes(item.id)} disabled={busy || existing.has(item.id)} onChange={e => setSelected(ids => e.target.checked ? [...new Set([...ids,item.id])] : ids.filter(id => id !== item.id))}/><span className="record-name">{item.name}</span>{existing.has(item.id) ? <small>{beforeIds.has(item.id) ? 'Уже связана · до' : 'Уже связана · после'}</small> : <TaskStatus status={item.status}/>}</label>)}
+          </div>
+          {!addable.length && <small>Нет новых задач для добавления по текущим условиям.</small>}
+        </div>
+        <div className="row heading"><strong>Новая последовательность ({selected.length})</strong><button type="button" className="secondary" disabled={busy || selected.length === 1} onClick={() => setSelected([task.id])}>Очистить выбор</button></div>
+        <ol className="chain-list">{selected.map((id,i) => <li className="row" key={id}><span className="record-name"><strong>{i + 1}.</strong> {byId.get(id)?.name || 'Недоступная задача'} {id === task.id && <small>(текущая)</small>}</span><button type="button" className="secondary" aria-label="Переместить выше" disabled={busy || i === 0} onClick={() => move(i,-1)}>↑</button><button type="button" className="secondary" aria-label="Переместить ниже" disabled={busy || i === selected.length - 1} onClick={() => move(i,1)}>↓</button><button type="button" className="secondary" aria-label="Исключить задачу" disabled={busy || id === task.id} onClick={() => setSelected(ids => ids.filter(item => item !== id))}>×</button></li>)}</ol>
+        {selected.length > 1 && <div className="chain-preview"><strong>Будет добавлена цепочка:</strong><p>{selected.map(id => byId.get(id)?.name || 'Недоступная задача').join(' → ')}</p></div>}
+      </>}
+      {error && <p role="alert">{error}</p>}<div className="row"><button disabled={busy || loading || !snapshot || selected.length < 2}>{busy ? 'Сохраняю…' : 'Сохранить новые связи'}</button><button type="button" className="secondary" disabled={busy} onClick={onClose}>Закрыть</button></div>
     </form>
   </dialog>;
 }
