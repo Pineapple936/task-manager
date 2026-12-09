@@ -860,21 +860,21 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
       {tasks.map(task => {
         const expanded = details?.id === task.id;
         const role = expanded ? details.members.find(member => member.userId === user.id)?.role : taskRoles[task.id];
-        return <article className="panel stack" key={task.id}>
-          <div className="row">
+        return <article className="panel stack task-card" key={task.id}>
+          <div className="row task-card-heading">
             <h2 className="task-name">{task.name}</h2><BlockedIndicator task={task}/>
             {roleLabels[role] && <span className="task-role">Твоя роль: {roleLabels[role]}</span>}
           </div>
           <div className="row task-card-meta">
+            <TaskStatus status={task.status} />
             <span className="task-role">Приоритет {task.priority}</span>
             <span>{task.deadline ? 'Срок: ' + new Date(task.deadline).toLocaleString('ru-RU') : 'Без срока'}</span>
-            <TaskStatus status={task.status} />
             {statusFeedback?.id === task.id && <p role={statusFeedback.error ? 'alert' : 'status'} className="status-feedback">
               {statusFeedback.message}
             </p>}
           </div>
 
-          <div className="row">{task.tags.map(tag => <span className="tag" key={tag.id}>{tag.name}</span>)}</div>
+          {task.tags.length > 0 && <div className="row task-card-tags">{task.tags.map(tag => <span className="tag" key={tag.id}>{tag.name}</span>)}</div>}
           <TaskDescription taskId={task.id} revision={descriptionRevision}>
             {(user.role === 'ADMIN' || role !== 'viewer') && <><button type="button" className="secondary link-action" disabled={busy || checkingPermission !== null}
               onClick={() => runCardAction(task, 'link')}>↗ Связать</button>

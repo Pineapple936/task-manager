@@ -372,3 +372,15 @@ button.danger-action:disabled { cursor: not-allowed; }
 button.read-action { color: #652143; }
 .task-description button { justify-self: start; }
 
+
+.task-card { gap: 12px; padding: clamp(16px, 3vw, 24px); }
+.task-card-heading { align-items: flex-start; }
+.task-card-heading h2 { font-size: clamp(19px, 2.4vw, 24px); }
+.task-card-meta { gap: 8px 12px; }
+.task-card-tags .tag { font-size: .86rem; overflow-wrap:anywhere; max-width:100%; }
+.task-card .task-reading { border-top: 1px solid #f0dfeb; padding-top: 12px; }
+.task-actions { gap: 8px; }
+.task-actions button { min-height: 40px; padding: 7px 12px; font-size: .92rem; }
+.task-actions .danger-action { margin-left:auto; }
+@media (max-width: 560px) { .task-actions { display:grid; grid-template-columns: repeat(2, minmax(0,1fr)); } .task-actions button { width:100%; padding:8px; } .task-actions .danger-action { margin-left:0; } }
+
