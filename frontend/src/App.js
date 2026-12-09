@@ -14,7 +14,7 @@ const workspacePaths = {
 
 function resolvePage(path, signedIn) {
   if (signedIn) {
-    return Object.values(workspacePaths).includes(path) ? path : workspacePaths.tasks;
+    return Object.values(workspacePaths).includes(path) || /^\/app\/tasks\/[1-9]\d*$/.test(path) ? path : workspacePaths.tasks;
   }
   return path === '/register' ? path : '/login';
 }
@@ -50,6 +50,7 @@ async function api(path, method = 'GET', data) {
     const error = new Error(fields || result?.message || 'Проверь, запущен ли сервер на порту 8080.');
     error.status = response.status;
     error.code = result?.error;
+    if (response.status === 401 && !path.startsWith('/auth/')) window.dispatchEvent(new Event('session-expired'));
     throw error;
   }
   return result;
@@ -97,7 +98,8 @@ function Auth({ onLogin, register, onSwitch }) {
       onLogin(await api('/auth/login', 'POST', credentials));
     } catch (err) {
       const loginFailed = !register || registered;
-      const message = loginFailed && err.status === 401 ? invalidCredentialsMessage : err.message;
+      const invalidCredentials = loginFailed && (err.status === 400 || err.status === 401 || err.code === 'INVALID_CREDENTIALS');
+      const message = invalidCredentials ? invalidCredentialsMessage : err.message;
       if (registered) onSwitch(false, true);
       setError(registered ? 'Аккаунт создан. Попробуй войти вручную. ' + message : message);
     } finally {
@@ -105,11 +107,17 @@ function Auth({ onLogin, register, onSwitch }) {
     }
   }
 
+  // Ограничения создания учётной записи не применяются к форме входа.
+  const usernameRules = register ? { required: true, maxLength: 50 } : {};
+  const passwordRules = register ? { required: true, minLength: 8, maxLength: 32 } : {};
+
   return <main className="auth"><form className="panel stack" onSubmit={submit} noValidate={!register}>
     <h1 className="taskflow-brand"><BrandLogo />Taskflow</h1>
     <h2>{register ? 'Регистрация' : 'Вход'}</h2>
-    <label>Логин<input name="username" autoComplete="username" maxLength={register ? 50 : undefined} required /></label>
-    <label>Пароль<input name="password" type="password" autoComplete={register ? 'new-password' : 'current-password'} minLength={register ? 8 : undefined} maxLength={register ? 32 : undefined} required /></label>
+    <label>Логин<input name="username" autoComplete="username" {...usernameRules} /></label>
+    <label>Пароль<input name="password" type="password" autoComplete={register ? 'new-password' : 'current-password'} {...passwordRules} aria-describedby={register ? 'registration-password-hint' : undefined} />
+      {register && <small id="registration-password-hint">Пароль должен содержать от 8 до 32 символов.</small>}
+    </label>
     {error && <p role="alert">{error}</p>}
     <button disabled={busy}>{register ? 'Создать аккаунт и войти' : 'Войти'}</button>
     <button disabled={busy} type="button" className="secondary" onClick={() => { setError(''); onSwitch(!register); }}>
@@ -463,15 +471,10 @@ function QuickFieldDialog({ task, field, onClose, onSaved }) {
   </dialog>;
 }
 
-function Workspace({ user, onLogout, tab, onTabChange }) {
+function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute }) {
   const adminUserId = user.role === 'ADMIN' ? user.id : null;
   const [tasks, setTasks] = useState([]);
   const [allTasks, setAllTasks] = useState([]);
-  const [loadedTasks, setLoadedTasks] = useState(false);
-  const hasTasks = allTasks.length > 0;
-  useEffect(() => {
-    if (loadedTasks && !hasTasks && tab !== 'tasks') onTabChange('tasks', true);
-  }, [loadedTasks, hasTasks, tab, onTabChange]);
   const [tags, setTags] = useState([]);
   const [details, setDetails] = useState(null);
   const [detailSection, setDetailSection] = useState('note');
@@ -526,7 +529,6 @@ function Workspace({ user, onLogout, tab, onTabChange }) {
       const list = filtered || all;
       const matchedIds = matches && new Set(matches.tasks.map(task => task.id));
       setAllTasks(all.tasks);
-      setLoadedTasks(true);
       setTasks(matchedIds ? list.tasks.filter(task => matchedIds.has(task.id)) : list.tasks);
       setTimings({ listLabel, list: list.executionTimeMs, search: matches?.executionTimeMs });
     } catch (err) {
@@ -539,6 +541,14 @@ function Workspace({ user, onLogout, tab, onTabChange }) {
     api('/tags').then(setTags).catch(err => setError(err.message));
   }, []);
   useEffect(() => { load().catch(err => setError(err.message)); }, [load]);
+
+  useEffect(() => {
+    if (!statusFeedback?.success) return undefined;
+    const timeout = setTimeout(() => {
+      setStatusFeedback(current => current === statusFeedback ? null : current);
+    }, 3000);
+    return () => clearTimeout(timeout);
+  }, [statusFeedback]);
 
   const visibleTaskIds = tab === 'tasks' ? tasks.map(task => task.id).join(',') : '';
 
@@ -606,7 +616,7 @@ function Workspace({ user, onLogout, tab, onTabChange }) {
     const applyStatus = items => items.map(item => item.id === task.id ? { ...item, status: nextStatus } : item);
     setTasks(items => applyStatus(items).filter(item => !status || item.status === status));
     setAllTasks(applyStatus);
-    setStatusFeedback({ id: task.id, message: 'Статус сохранён.' });
+    setStatusFeedback({ id: task.id, message: 'Статус сохранён.', success: true });
     try {
       await load();
       if (details) {
@@ -619,19 +629,25 @@ function Workspace({ user, onLogout, tab, onTabChange }) {
   }
 
   async function open(id, section = 'note') {
-    const request = ++detailRequest.current;
-    setError('');
-    try {
-      const full = await api('/tasks/' + id);
-      if (request !== detailRequest.current) return;
-      setDetailSection(section);
-      setDetails(full);
-    } catch (err) {
-      if (request === detailRequest.current) setError(err.message);
-    }
+    setDetailSection(section);
+    onTaskRoute(id);
   }
 
+  useEffect(() => {
+    if (!routeTaskId) { detailRequest.current += 1; setDetails(null); return; }
+    const request = ++detailRequest.current;
+    setError('');
+    setDetails(null);
+    api('/tasks/' + routeTaskId).then(full => {
+      if (request === detailRequest.current) setDetails(full);
+    }).catch(err => {
+      if (request === detailRequest.current) { setDetails(null); setError(err.message); }
+    });
+    return () => { detailRequest.current += 1; };
+  }, [routeTaskId]);
+
   function closeDetails() {
+    onTaskRoute(null);
     detailRequest.current += 1;
     setDetails(null);
     setError('');
@@ -667,6 +683,10 @@ function Workspace({ user, onLogout, tab, onTabChange }) {
       if (role !== 'owner' && role !== 'editor') {
         setPermissionFeedback({ id: task.id, message: 'Не удалось подтвердить права на изменение этой задачи.' });
         return;
+      }
+      if (action === 'edit' || action === 'priority' || action === 'deadline') {
+        // При повторном редактировании не показываем результат прошлой операции.
+        setStatusFeedback(current => current?.id === task.id ? null : current);
       }
       if (action === 'edit') setEditor({ task: full });
       if (action === 'link') setLinkTask(task);
@@ -712,16 +732,16 @@ function Workspace({ user, onLogout, tab, onTabChange }) {
 
   return <main className="workspace stack">
     <header className="row heading"><strong>Taskflow</strong><span>{user.username}</span><button className="secondary" onClick={onLogout}>Выйти</button></header>
-    {hasTasks && <nav aria-label="Разделы" className="row">{Object.entries({ tasks: 'Задачи', plan: 'Рекомендуемый порядок', top: 'Высший приоритет', stats: 'Статистика' }).map(([key, title]) =>
-      <button key={key} aria-pressed={tab === key} className={tab === key ? '' : 'secondary'} onClick={() => onTabChange(key)}>{title}</button>)}</nav>}
+    <nav aria-label="Разделы" className="row">{Object.entries({ tasks: 'Задачи', plan: 'Рекомендуемый порядок', top: 'Высший приоритет', stats: 'Статистика' }).map(([key, title]) =>
+      <button key={key} aria-pressed={tab === key} className={tab === key ? '' : 'secondary'} onClick={() => onTabChange(key)}>{title}</button>)}</nav>
     {error && !details && <p role="alert">{error}</p>}
-    {hasTasks && tab !== 'tasks' ? <Insights key={tab} tab={tab} onOpenTask={open} adminUserId={adminUserId} /> : <>
-      <section className={`panel task-tools${allTasks.length ? '' : ' task-tools-empty'}`} aria-labelledby={hasTasks ? 'tasks-heading' : undefined}>
+    {tab !== 'tasks' ? <Insights key={tab} tab={tab} onOpenTask={open} adminUserId={adminUserId} /> : <>
+      <section className="panel task-tools" aria-labelledby="tasks-heading">
         <div className="row heading task-tools-header">
-          {hasTasks && <h1 id="tasks-heading">Задачи</h1>}
+          <h1 id="tasks-heading">Задачи</h1>
           <div className="row task-tools-actions">
             <label className="import-action">
-              Загрузить CSV / JSON
+              Импорт CSV / JSON
               <input type="file" accept=".csv,.json" disabled={busy} onChange={event => {
                 const file = event.target.files[0];
                 if (file) {
@@ -732,10 +752,10 @@ function Workspace({ user, onLogout, tab, onTabChange }) {
                 event.target.value = '';
               }} />
             </label>
-            <button type="button" onClick={() => setEditor({ task: null })}>Добавить задачу</button>
+            <button type="button" onClick={() => setEditor({ task: null })}>+ Новая задача</button>
           </div>
         </div>
-        {allTasks.length > 0 && <div className="task-tools-grid">
+        <div className="task-tools-grid">
           <section className="task-tool" aria-labelledby="search-heading">
             <h2 id="search-heading">Поиск</h2>
             <input type="search" aria-label="Поиск по названию" placeholder="Название задачи"
@@ -777,15 +797,14 @@ function Workspace({ user, onLogout, tab, onTabChange }) {
               </select>
             </label>}
           </section>
-        </div>}
-        {allTasks.length > 0 && (Number.isFinite(timings?.list) || Number.isFinite(timings?.search)) && <div className="row">
+        </div>
+        {(Number.isFinite(timings?.list) || Number.isFinite(timings?.search)) && <div className="row">
           <ExecutionTime label={timings.listLabel} value={timings.list} />
           <ExecutionTime label="Поиск по дереву" value={timings.search} />
         </div>}
       </section>
       {editor && <TaskForm key={editor.task?.id || 'new'} task={editor.task} onSave={save} onCancel={() => setEditor(null)} />}
-      {!loadedTasks && !error && <p role="status">Загружаю задачи…</p>}
-      {loadedTasks && allTasks.length > 0 && !tasks.length && <p>Задачи не найдены.</p>}
+      {!tasks.length && <p>Задачи не найдены.</p>}
       {tasks.map(task => {
         const expanded = details?.id === task.id;
         const role = expanded ? details.members.find(member => member.userId === user.id)?.role : taskRoles[task.id];
@@ -871,8 +890,6 @@ export default function App() {
     return () => window.removeEventListener('popstate', readPath);
   }, []);
 
-  const navigateTab = useCallback((key, replace = false) => navigate(workspacePaths[key], replace), [navigate]);
-
   const page = resolvePage(pathname, Boolean(user));
   useEffect(() => {
     if (ready && pathname !== page) navigate(page, true);
@@ -883,10 +900,15 @@ export default function App() {
       if (err.status !== 401) setError(err.message);
     }).finally(() => setReady(true));
   }, []);
+  useEffect(() => {
+    const expired = () => { setUser(null); navigate('/login', true); };
+    window.addEventListener('session-expired', expired);
+    return () => window.removeEventListener('session-expired', expired);
+  }, [navigate]);
   async function logout() {
-    try { await api('/auth/logout', 'POST'); setUser(null); }
+    try { await api('/auth/logout', 'POST'); setUser(null); navigate('/login', true); }
     catch (err) {
-      if (err.status === 401) setUser(null);
+      if (err.status === 401) { setUser(null); navigate('/login', true); }
       else setError(err.message);
     }
   }
@@ -894,8 +916,10 @@ export default function App() {
   return <>{error && <div className="workspace"><p role="alert">{error}</p></div>}
     {user
       ? <Workspace user={user} onLogout={logout}
-          tab={Object.keys(workspacePaths).find(key => workspacePaths[key] === page)}
-          onTabChange={navigateTab} />
+          tab={Object.keys(workspacePaths).find(key => workspacePaths[key] === page) || 'tasks'}
+          routeTaskId={page.match(/^\/app\/tasks\/([1-9]\d*)$/)?.[1]}
+          onTaskRoute={id => navigate(id ? workspacePaths.tasks + '/' + id : workspacePaths.tasks)}
+          onTabChange={key => navigate(workspacePaths[key])} />
       : <Auth register={page === '/register'}
           onSwitch={(register, replace) => navigate(register ? '/register' : '/login', replace)}
           onLogin={account => { setError(''); setUser(account); }} />}
