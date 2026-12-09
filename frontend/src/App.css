@@ -386,3 +386,16 @@ button.read-action { color: #652143; }
 
 
 .task-results[aria-busy="true"] { opacity: .7; }
+
+.priority-bar { display:flex; height:38px; border-radius:10px; outline:1px solid #e6bed5; }
+.priority-segment { min-width:0; position:relative; }
+.priority-segment:first-child { border-radius:10px 0 0 10px; }
+.priority-segment:last-child { border-radius:0 10px 10px 0; }
+.priority-segment:only-child { border-radius:10px; }
+.priority-tip { display:none; position:absolute; z-index:5; bottom:calc(100% + 6px); left:50%; transform:translateX(-50%); width:max-content; max-width:210px; padding:8px; border-radius:8px; background:#392332; color:white; font-size:.85rem; }
+.priority-segment:hover .priority-tip,.priority-segment:focus .priority-tip { display:block; }
+.priority-legend { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:8px 18px; }
+.priority-swatch { flex:none; width:15px; height:15px; border-radius:4px; }
+.priority-legend strong { margin-left:auto; }
+
+
