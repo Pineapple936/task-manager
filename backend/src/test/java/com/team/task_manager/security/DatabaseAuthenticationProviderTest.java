@@ -5,6 +5,8 @@ import static org.mockito.Mockito.*;
 
 import com.team.task_manager.repository.user.entity.UserRole;
 import com.team.task_manager.repository.user.UserRepository;
+import com.team.task_manager.repository.user.credentials.UserCredentialsRepository;
+import com.team.task_manager.repository.user.credentials.entity.UserCredentialsDto;
 import com.team.task_manager.repository.user.entity.UserDto;
 import com.team.task_manager.service.security.DatabaseAuthenticationProvider;
 import com.team.task_manager.service.security.entity.AuthenticatedUser;
@@ -17,9 +19,13 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 
 class DatabaseAuthenticationProviderTest {
     private final UserRepository repository = mock(UserRepository.class);
+    private final UserCredentialsRepository credentialsRepository = mock(
+            UserCredentialsRepository.class
+    );
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
     private final DatabaseAuthenticationProvider provider = new DatabaseAuthenticationProvider(
             repository,
+            credentialsRepository,
             encoder
     );
 
@@ -28,11 +34,18 @@ class DatabaseAuthenticationProviderTest {
         UserDto user = new UserDto(
                 1L,
                 "egor",
-                encoder.encode("password123"),
                 UserRole.USER,
                 null
         );
         when(repository.findByUsername("egor")).thenReturn(Optional.of(user));
+        when(credentialsRepository.findByUserId(1L)).thenReturn(
+                Optional.of(
+                        new UserCredentialsDto(
+                                1L,
+                                encoder.encode("password123")
+                        )
+                )
+        );
     }
 
     // Проверяет успешный вход с правильным паролем
@@ -63,13 +76,20 @@ class DatabaseAuthenticationProviderTest {
                         new UserDto(
                                 2L,
                                 "admin",
-                                encoder.encode("password123"),
                                 UserRole.ADMIN,
                                 null
                         )
                 )
         );
 
+        when(credentialsRepository.findByUserId(2L)).thenReturn(
+                Optional.of(
+                        new UserCredentialsDto(
+                                2L,
+                                encoder.encode("password123")
+                        )
+                )
+        );
         var authentication = provider.authenticate(
                 UsernamePasswordAuthenticationToken.unauthenticated("admin", "password123")
         );

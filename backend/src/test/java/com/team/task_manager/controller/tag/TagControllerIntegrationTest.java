@@ -81,7 +81,7 @@ class TagControllerIntegrationTest {
             UserRole role
     ) throws Exception {
         UserDto user = createUser(role);
-        UserDto otherUser = users.create("tag-other-" + UUID.randomUUID(), "hash");
+        UserDto otherUser = users.create("tag-other-" + UUID.randomUUID());
         MockHttpSession userSession = session(user);
         MockHttpSession otherSession = session(otherUser);
 
@@ -255,7 +255,7 @@ class TagControllerIntegrationTest {
             UserRole role
     ) throws Exception {
         UserDto actor = createUser(role);
-        UserDto owner = users.create("tag-owner-" + UUID.randomUUID(), "hash");
+        UserDto owner = users.create("tag-owner-" + UUID.randomUUID());
         var foreign = tags.create("Чужой тег", owner.id())
                 .orElseThrow();
         var shared = tags.findAll(actor.id())
@@ -355,7 +355,7 @@ class TagControllerIntegrationTest {
     private UserDto createUser(
             UserRole role
     ) {
-        UserDto user = users.create("tag-user-" + UUID.randomUUID(), "hash");
+        UserDto user = users.create("tag-user-" + UUID.randomUUID());
         dsl.update(USERS)
                 .set(
                         USERS.ROLE,

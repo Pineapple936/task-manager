@@ -2,7 +2,6 @@ package com.team.task_manager.controller.task.entity;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.team.task_manager.controller.task.entity.request.CreateTaskRequest;
 import com.team.task_manager.controller.task.entity.request.UpdateTaskRequest;
@@ -18,7 +17,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.openapitools.jackson.nullable.JsonNullable;
 
 class TaskMapperTest {
     private final TaskMapper mapper = new TaskMapper();
@@ -74,12 +72,12 @@ class TaskMapperTest {
     @Test
     void mapsApiStatusToDatabaseStatus() {
         UpdateTaskRequest request = new UpdateTaskRequest(
-                JsonNullable.undefined(),
-                JsonNullable.undefined(),
-                JsonNullable.undefined(),
-                JsonNullable.of(TaskApiStatus.started),
-                JsonNullable.undefined(),
-                JsonNullable.undefined()
+                "Task",
+                "Description",
+                5,
+                TaskApiStatus.started,
+                null,
+                null
         );
 
         TaskUpdateDto update = mapper.toUpdateDto(request);
@@ -92,36 +90,37 @@ class TaskMapperTest {
     void mapsSpecifiedDeadline() {
         OffsetDateTime deadline = OffsetDateTime.parse("2026-12-01T12:00:00Z");
         UpdateTaskRequest request = new UpdateTaskRequest(
-                JsonNullable.undefined(),
-                JsonNullable.undefined(),
-                JsonNullable.undefined(),
-                JsonNullable.undefined(),
-                JsonNullable.of(deadline),
-                JsonNullable.undefined()
+                "Task",
+                "Description",
+                5,
+                TaskApiStatus.planned,
+                deadline,
+                90
         );
 
         TaskUpdateDto update = mapper.toUpdateDto(request);
 
-        assertTrue(update.deadlineSpecified());
         assertEquals(deadline, update.deadline());
+        assertEquals(90, update.estimatedDurationMinutes());
     }
 
-    // Проверяет преобразование явного null для удаления дедлайна
+    // Проверяет пустое описание и очистку необязательных полей при null
     @Test
     void mapsExplicitNullDeadlineForClearing() {
         UpdateTaskRequest request = new UpdateTaskRequest(
-                JsonNullable.undefined(),
-                JsonNullable.undefined(),
-                JsonNullable.undefined(),
-                JsonNullable.undefined(),
-                JsonNullable.of(null),
-                JsonNullable.undefined()
+                "Task",
+                null,
+                5,
+                TaskApiStatus.planned,
+                null,
+                null
         );
 
         TaskUpdateDto update = mapper.toUpdateDto(request);
 
-        assertTrue(update.deadlineSpecified());
+        assertEquals("", update.description());
         assertNull(update.deadline());
+        assertNull(update.estimatedDurationMinutes());
     }
 
     // Проверяет преобразование статуса БД в статус API

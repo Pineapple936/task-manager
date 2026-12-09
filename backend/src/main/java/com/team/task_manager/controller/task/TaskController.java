@@ -1,6 +1,5 @@
 package com.team.task_manager.controller.task;
 
-import com.team.task_manager.controller.entity.response.AlgorithmResponse;
 import com.team.task_manager.controller.task.entity.TaskMapper;
 import com.team.task_manager.controller.task.entity.request.AddTaskMemberRequest;
 import com.team.task_manager.controller.task.entity.request.CreateTaskRequest;
@@ -15,10 +14,11 @@ import com.team.task_manager.service.security.entity.AuthenticatedUser;
 import com.team.task_manager.service.task.TaskMemberService;
 import com.team.task_manager.service.task.TaskService;
 import com.team.task_manager.service.task.TaskImportService;
-import com.team.task_manager.service.task.entity.sort.TopNAlgorithm;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+import jakarta.validation.constraints.Pattern;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -31,6 +31,7 @@ import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -63,25 +64,24 @@ public class TaskController {
     }
 
     @GetMapping
-    public AlgorithmResponse<List<TaskListItemResponse>> findAll(
+    public List<TaskListItemResponse> findAll(
             @AuthenticationPrincipal
             AuthenticatedUser user,
             @Valid
             @ModelAttribute
             TaskListRequest request
     ) {
-        var result = taskService.findAll(
+        var tasks = taskService.findAll(
                 user.id(), taskMapper.toFilterCriteria(request), request.sortBy(),
                 request.direction()
         );
         var members = taskMemberService.findAllByTaskIds(
-                result.result()
-                        .stream()
+                tasks.stream()
                         .map(TaskDto::id)
                         .toList(),
                 user.id()
         );
-        return taskMapper.toListResponse(result, members, user.id());
+        return taskMapper.toListResponse(tasks, members, user.id());
     }
 
     @GetMapping("/{taskId}")
@@ -283,7 +283,7 @@ public class TaskController {
         taskService.deleteTag(taskId, tagId, user.id());
     }
 
-    @PatchMapping("/{taskId}")
+    @PutMapping("/{taskId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void update(
             @PathVariable
@@ -317,7 +317,7 @@ public class TaskController {
     }
 
     @GetMapping("/top-priority")
-    public AlgorithmResponse<List<TaskListItemResponse>> getTopNPriorityTasks(
+    public List<TaskListItemResponse> getTopNPriorityTasks(
             @AuthenticationPrincipal
             AuthenticatedUser user,
             @RequestParam(defaultValue = "5")
@@ -327,19 +327,18 @@ public class TaskController {
             )
             int n
     ) {
-        var result = taskService.getTopNPriorityTasks(user.id(), n, TopNAlgorithm.BST);
+        var tasks = taskService.getTopNPriorityTasks(user.id(), n);
         var members = taskMemberService.findAllByTaskIds(
-                result.result()
-                        .stream()
+                tasks.stream()
                         .map(TaskDto::id)
                         .toList(),
                 user.id()
         );
-        return taskMapper.toListResponse(result, members, user.id());
+        return taskMapper.toListResponse(tasks, members, user.id());
     }
 
     @GetMapping("/recommended")
-    public AlgorithmResponse<List<TaskListItemResponse>> getRecommended(
+    public List<TaskListItemResponse> getRecommended(
             @RequestParam(required = false)
             List<@Min(
                     value = 1,
@@ -348,33 +347,39 @@ public class TaskController {
             @AuthenticationPrincipal
             AuthenticatedUser user
     ) {
-        var result = taskService.getRecommendedOrder(user.id(), taskIds);
+        var tasks = taskService.getRecommendedOrder(user.id(), taskIds);
         var members = taskMemberService.findAllByTaskIds(
-                result.result()
-                        .stream()
+                tasks.stream()
                         .map(TaskDto::id)
                         .toList(),
                 user.id()
         );
-        return taskMapper.toListResponse(result, members, user.id());
+        return taskMapper.toListResponse(tasks, members, user.id());
     }
 
     @GetMapping("/search")
-    public AlgorithmResponse<List<TaskListItemResponse>> searchTasks(
+    public List<TaskListItemResponse> searchTasks(
             @AuthenticationPrincipal
             AuthenticatedUser user,
             @RequestParam("name")
             @NotBlank
+            @Size(
+                    max = 255,
+                    message = "Поисковый запрос должен содержать не больше 255 символов"
+            )
+            @Pattern(
+                    regexp = "[^\\x00]*",
+                    message = "Текст не должен содержать нулевой символ"
+            )
             String query
     ) {
-        var result = taskService.searchTasks(user.id(), query);
+        var tasks = taskService.searchTasks(user.id(), query);
         var members = taskMemberService.findAllByTaskIds(
-                result.result()
-                        .stream()
+                tasks.stream()
                         .map(TaskDto::id)
                         .toList(),
                 user.id()
         );
-        return taskMapper.toListResponse(result, members, user.id());
+        return taskMapper.toListResponse(tasks, members, user.id());
     }
 }

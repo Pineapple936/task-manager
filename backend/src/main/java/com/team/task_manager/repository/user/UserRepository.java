@@ -18,8 +18,7 @@ public interface UserRepository {
     );
 
     UserDto create(
-            String username,
-            String passwordHash
+            String username
     );
 
     void deleteById(

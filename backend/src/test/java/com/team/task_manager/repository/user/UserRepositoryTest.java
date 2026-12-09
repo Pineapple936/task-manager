@@ -8,6 +8,7 @@ import static com.team.task_manager.jooq.generated.enums.UserRole.ADMIN;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.team.task_manager.repository.user.entity.UserDto;
+import com.team.task_manager.repository.user.credentials.UserCredentialsRepository;
 import com.team.task_manager.repository.user.entity.UserRole;
 import java.util.UUID;
 import java.util.List;
@@ -24,13 +25,15 @@ class UserRepositoryTest {
     @Autowired
     private UserRepository repository;
     @Autowired
+    private UserCredentialsRepository credentialsRepository;
+    @Autowired
     private DSLContext dsl;
 
     // Проверяет количество пользователей в пустой БД и после создания аккаунта
     @Test
     void countsUsers() {
         assertEquals(0, repository.count());
-        repository.create("count-" + UUID.randomUUID(), "test-hash");
+        repository.create("count-" + UUID.randomUUID());
         assertEquals(1, repository.count());
     }
 
@@ -39,7 +42,7 @@ class UserRepositoryTest {
     void createsAndFindsUserById() {
         String username = "user-" + UUID.randomUUID();
 
-        UserDto created = repository.create(username, "test-hash");
+        UserDto created = repository.create(username);
         UserDto saved = repository.findById(created.id())
                 .orElseThrow();
 
@@ -47,7 +50,12 @@ class UserRepositoryTest {
         assertNotNull(created.createdAt());
         assertEquals(created, saved);
         assertEquals(username, saved.username());
-        assertEquals("test-hash", saved.passwordHash());
+        credentialsRepository.create(created.id(), "test-hash");
+        assertEquals(
+                "test-hash", credentialsRepository.findByUserId(created.id())
+                        .orElseThrow()
+                        .passwordHash()
+        );
         assertEquals(UserRole.USER, saved.role());
     }
 
@@ -55,7 +63,7 @@ class UserRepositoryTest {
     @Test
     void readsAdminRole() {
         String username = "admin-" + UUID.randomUUID();
-        UserDto created = repository.create(username, "test-hash");
+        UserDto created = repository.create(username);
         dsl.update(USERS)
                 .set(USERS.ROLE, ADMIN)
                 .where(USERS.ID.eq(created.id()))
@@ -85,7 +93,7 @@ class UserRepositoryTest {
     @Test
     void findsUserByUsername() {
         String username = "user-" + UUID.randomUUID();
-        UserDto created = repository.create(username, "test-hash");
+        UserDto created = repository.create(username);
 
         assertEquals(
                 created, repository.findByUsername(username)
@@ -110,19 +118,16 @@ class UserRepositoryTest {
     @Test
     void rejectsDuplicateUsername() {
         String username = "user-" + UUID.randomUUID();
-        repository.create(username, "first-hash");
+        repository.create(username);
 
-        assertThrows(
-                DataIntegrityViolationException.class,
-                () -> repository.create(username, "second-hash")
-        );
+        assertThrows(DataIntegrityViolationException.class, () -> repository.create(username));
     }
 
     // Проверяет список пользователей по ID и повторное удаление
     @Test
     void listsAndDeletesUsers() {
-        UserDto first = repository.create("first-" + UUID.randomUUID(), "first-hash");
-        UserDto second = repository.create("second-" + UUID.randomUUID(), "second-hash");
+        UserDto first = repository.create("first-" + UUID.randomUUID());
+        UserDto second = repository.create("second-" + UUID.randomUUID());
 
         List<UserDto> users = repository.findAll();
         assertTrue(users.containsAll(List.of(first, second)));
@@ -136,12 +141,23 @@ class UserRepositoryTest {
                         .toList()
         );
 
+        credentialsRepository.create(first.id(), "first-hash");
+        credentialsRepository.create(second.id(), "second-hash");
         repository.deleteById(first.id());
         repository.deleteById(first.id());
 
         assertTrue(
                 repository.findById(first.id())
                         .isEmpty()
+        );
+        assertTrue(
+                credentialsRepository.findByUserId(first.id())
+                        .isEmpty()
+        );
+        assertEquals(
+                "second-hash", credentialsRepository.findByUserId(second.id())
+                        .orElseThrow()
+                        .passwordHash()
         );
         assertEquals(
                 second, repository.findById(second.id())
@@ -156,7 +172,7 @@ class UserRepositoryTest {
     // Проверяет запрет удаления создателя задачи
     @Test
     void rejectsDeletingTaskCreator() {
-        UserDto user = repository.create("owner-" + UUID.randomUUID(), "hash");
+        UserDto user = repository.create("owner-" + UUID.randomUUID());
         dsl.insertInto(TASKS)
                 .set(TASKS.CREATED_BY_USER_ID, user.id())
                 .set(TASKS.NAME, "Задача")
@@ -169,8 +185,8 @@ class UserRepositoryTest {
     // Проверяет запрет удаления участника чужой задачи
     @Test
     void rejectsDeletingTaskMember() {
-        UserDto owner = repository.create("owner-" + UUID.randomUUID(), "hash");
-        UserDto member = repository.create("member-" + UUID.randomUUID(), "hash");
+        UserDto owner = repository.create("owner-" + UUID.randomUUID());
+        UserDto member = repository.create("member-" + UUID.randomUUID());
         Long taskId = dsl.insertInto(TASKS)
                 .set(TASKS.CREATED_BY_USER_ID, owner.id())
                 .set(TASKS.NAME, "Общая задача")

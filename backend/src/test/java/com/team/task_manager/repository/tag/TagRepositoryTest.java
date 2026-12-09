@@ -252,7 +252,6 @@ class TagRepositoryTest {
     private Long createUser() {
         return dsl.insertInto(USERS)
                 .set(USERS.USERNAME, "tag-test-" + UUID.randomUUID())
-                .set(USERS.PASSWORD_HASH, "hash")
                 .returning(USERS.ID)
                 .fetchSingle(USERS.ID);
     }

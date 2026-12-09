@@ -12,16 +12,67 @@ info:
     Неожиданная ошибка сервера возвращает 500 (INTERNAL_ERROR) без внутренних подробностей.
     Эти ошибки используют схему ErrorResponse.
     После удаления пользователя его прежние сессии теряют доступ при следующем запросе.
+    Логины и названия задач и тегов нормализуются через String.strip() до проверки длины.
+    Пароли, описания и поисковые подстроки не обрезаются. Нулевой символ U+0000
+    запрещён в этих текстовых полях и поисковых запросах.
 servers:
   - url: /
 security:
   - sessionCookie: []
 paths:
+  /admin/settings/algorithms:
+    get:
+      summary: Получить общие алгоритмы обычных ручек задач
+      description: |
+        Доступно только ADMIN. Начальные значения — MERGE для сортировки и BST для Top N.
+        Настройки сохраняются в БД; поиск и алгоритм рекомендаций не меняются.
+        Выбор алгоритма в административных ручках задач независим от этих настроек.
+      operationId: getTaskAlgorithmSettings
+      responses:
+        '200':
+          description: Текущие настройки алгоритмов
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskAlgorithmSettings'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    put:
+      summary: Заменить общие алгоритмы обычных ручек задач
+      description: |
+        Доступно только ADMIN. Оба поля обязательны и не допускают null.
+        Настройки применяются к следующим запросам без перезапуска приложения.
+        В GET /tasks сортировка запускается только при переданном sortBy.
+        В GET /tasks/top-priority используется выбранный алгоритм Top N.
+        Обновление пары настроек атомарно; ошибочный запрос их не изменяет.
+      operationId: updateTaskAlgorithmSettings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TaskAlgorithmSettings'
+      responses:
+        '204':
+          description: Настройки сохранены
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
   /auth/register:
     post:
       security: []
       summary: Зарегистрировать пользователя
-      description: Регистрация всегда создаёт пользователя с ролью USER
+      description: |
+        Регистрация всегда создаёт пользователя с ролью USER.
+        Ошибки длины, допустимых символов и сложности пароля возвращаются с кодом 400
+        и пояснениями для соответствующих полей в fieldErrors.
       operationId: register
       requestBody:
         required: true
@@ -52,7 +103,8 @@ paths:
       summary: Войти в систему
       description: |
         При успешном входе сервер создаёт сессию и возвращает cookie `JSESSIONID`.
-        Неизвестный логин, неверный пароль и нарушение требований к полям входа
+        Неизвестный логин, неверный пароль, нарушение требований к полям входа,
+        отсутствующее тело или некорректный JSON запроса
         возвращают одинаковый ответ 401 (INVALID_CREDENTIALS) с сообщением «Неверный логин или пароль».
       operationId: login
       requestBody:
@@ -75,12 +127,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/UserResponse'
-        '400':
-          description: Отсутствующее тело или некорректный JSON запроса
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
         '401':
           description: Неверный логин или пароль (INVALID_CREDENTIALS)
           content:
@@ -172,6 +218,7 @@ paths:
         Доступно любому авторизованному пользователю, включая ADMIN.
         Поиск по всем пользователям через алгоритм Кнута — Морриса — Пратта
         без учёта регистра. Запрос используется как единая подстрока, пробелы в нём значимы.
+        Возвращаются первые 10 совпадений в порядке возрастания ID пользователя.
         При отсутствии совпадений возвращается пустой массив. Ответ содержит только ID и логин.
         Отсутствующий, пустой или состоящий только из пробелов запрос отклоняется с 400.
       operationId: searchUsers
@@ -179,10 +226,11 @@ paths:
         - name: query
           in: query
           required: true
-          description: Непустая подстрока логина
+          description: Непустая подстрока логина, до 50 символов, без U+0000; пробелы значимы
           schema:
             type: string
             minLength: 1
+            maxLength: 50
             pattern: '\S'
           example: gor
       responses:
@@ -192,6 +240,7 @@ paths:
             application/json:
               schema:
                 type: array
+                maxItems: 10
                 items:
                   $ref: '#/components/schemas/UserSearchResponse'
         '400':
@@ -236,21 +285,21 @@ paths:
         Необязательный query ищет единую подстроку названия через КМП без учёта регистра.
         Отсутствующий, пустой или пробельный query не ограничивает список.
         Поиск совмещается с остальными фильтрами и выбранной сортировкой.
-        Остальные фильтры, поля сортировки и формат ответа совпадают с GET /tasks.
+        Остальные фильтры и поля сортировки совпадают с GET /tasks.
         Алгоритм выбирается параметром algorithm: MERGE, QUICK или INSERTION, по умолчанию MERGE.
-        Без sortBy сортировка алгоритмом не выполняется.
-        executionTimeMs включает фильтрацию в памяти, построение КМП и поиск при непустом query,
-        а также запрошенную сортировку.
-        SQL-выборка, в том числе фильтр по участнику, и сборка ответа в замер не входят.
+        Ответ содержит result со списком задач и executionTimeMs со временем выбранной сортировки в миллисекундах.
+        Загрузка из БД, фильтрация и преобразование ответа в замер не входят.
+        Без sortBy сортировка алгоритмом не выполняется, executionTimeMs равен null.
       operationId: getAdminTasks
       parameters:
         - $ref: '#/components/parameters/UserIdFilter'
         - name: query
           in: query
           required: false
-          description: Подстрока названия без учёта регистра; пустое или пробельное значение не ограничивает список
+          description: Подстрока названия до 255 символов без U+0000; пустое или пробельное значение не ограничивает список
           schema:
             type: string
+            maxLength: 255
           example: отчёт
         - $ref: '#/components/parameters/StatusFilter'
         - $ref: '#/components/parameters/PriorityFilter'
@@ -262,7 +311,7 @@ paths:
         - $ref: '#/components/parameters/SortAlgorithm'
       responses:
         '200':
-          description: Список задач и время выполнения алгоритмов
+          description: Список задач
           content:
             application/json:
               schema:
@@ -385,8 +434,9 @@ paths:
         Если N больше количества задач, возвращаются все выбранные задачи; при отсутствии задач result содержит пустой массив.
         Алгоритм выбирается параметром algorithm: BST, QUICK, MERGE или INSERTION, по умолчанию BST.
         BST использует собственное AVL-дерево, остальные варианты — полную сортировку.
-        executionTimeMs включает построение дерева и выбор Top N либо сортировку и выбор Top N.
-        SQL-выборка и сборка ответа в замер не входят.
+        Ответ содержит result со списком задач и executionTimeMs со временем получения Top N в миллисекундах.
+        Замер включает построение дерева и выборку Top N либо сортировку и выборку Top N.
+        Загрузка из БД и преобразование ответа в замер не входят.
       operationId: getAdminTopNPriorityTasks
       parameters:
         - $ref: '#/components/parameters/UserIdFilter'
@@ -409,7 +459,7 @@ paths:
             default: BST
       responses:
         '200':
-          description: Задачи в порядке приоритета и время выполнения алгоритма
+          description: Задачи в порядке приоритета
           content:
             application/json:
               schema:
@@ -442,12 +492,13 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/TaskNotFound'
-    patch:
-      summary: Изменить любую задачу
+    put:
+      summary: Полностью заменить редактируемые поля любой задачи
       description: |
         Доступно только ADMIN, участие в задаче не требуется.
-        Используются правила частичного обновления PATCH /tasks/{taskId}: неуказанные поля сохраняются,
-        явный null у deadline удаляет срок. Владельца этим запросом изменить нельзя.
+        Используются правила полной замены PUT /tasks/{taskId}: name, priority и status обязательны.
+        Отсутствие или null у description очищает описание, у deadline удаляет срок,
+        у estimatedDurationMinutes удаляет оценку длительности. Владельца этим запросом изменить нельзя.
         Завершение разрешено только после выполнения всех прямых зависимостей.
       operationId: updateAdminTask
       requestBody:
@@ -497,9 +548,8 @@ paths:
       summary: Получить список задач
       description: |
         Все фильтры необязательные. Если задана граница дедлайна, задачи без дедлайна исключаются.
-        При переданном `sortBy` применяется сортировка MERGE. Выбор алгоритма в этой ручке не предусмотрен.
-        `executionTimeMs` включает вызов фильтрации и сортировку, если она запрошена.
-        Без фильтров и `sortBy` измеряется быстрый возврат исходного списка.
+        При переданном sortBy применяется алгоритм из общих настроек администратора (изначально MERGE).
+        Без sortBy сортировка не запускается. Параметр algorithm игнорируется.
       operationId: getTasks
       parameters:
         - $ref: '#/components/parameters/StatusFilter'
@@ -515,7 +565,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/TaskListAlgorithmResponse'
+                $ref: '#/components/schemas/TaskList'
         '400':
           $ref: '#/components/responses/ValidationError'
         '401':
@@ -548,9 +598,9 @@ paths:
       description: |
         Учитываются все доступные пользователю задачи, включая выполненные и заблокированные зависимостями.
         Порядок: приоритет по убыванию, дедлайн по возрастанию (без дедлайна — в конце), ID по возрастанию.
-        Если N больше количества задач, возвращаются все доступные задачи. При отсутствии задач поле `result` содержит пустой массив.
-        Всегда используется BST на основе собственного AVL-дерева; выбор алгоритма недоступен.
-        `executionTimeMs` включает построение дерева и выбор Top N.
+        Если N больше количества задач, возвращаются все доступные задачи. При отсутствии задач возвращается пустой массив.
+        Используется алгоритм из общих настроек администратора (изначально BST на основе собственного AVL-дерева).
+        Параметр algorithm игнорируется: пользователь не может переопределить общий выбор.
       operationId: getTopNPriorityTasks
       parameters:
         - name: n
@@ -568,7 +618,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/TaskListAlgorithmResponse'
+                $ref: '#/components/schemas/TaskList'
         '400':
           $ref: '#/components/responses/ValidationError'
         '401':
@@ -579,7 +629,7 @@ paths:
       description: |
         Возвращает план выполнения доступных пользователю незавершённых задач.
         Без taskIds учитываются все доступные пользователю задачи.
-        С taskIds рекомендации строятся только по указанным задачам; пустой список возвращает пустой result.
+        С taskIds рекомендации строятся только по указанным задачам; пустой список возвращает пустой массив.
         Повторяющиеся ID не создают дубликатов; отсутствующие и недоступные пользователю задачи игнорируются.
         Зависимости располагаются раньше зависящих от них задач; выполненные зависимости уже считаются удовлетворёнными.
         Среди задач, которые можно добавить в план, сначала выбирается задача с большим приоритетом,
@@ -589,8 +639,7 @@ paths:
         Задачи с невыполненными зависимостями вне выбранного набора (в том числе недоступными пользователю)
         и все зависящие от них задачи исключаются. Задачи вне списка автоматически не добавляются.
         Положение в плане не означает возможность немедленно завершить задачу: её зависимости должны быть выполнены.
-        При отсутствии подходящих задач поле `result` содержит пустой массив. Статусы задач не изменяются.
-        `executionTimeMs` включает отбор по taskIds и весь расчёт рекомендаций после загрузки задач.
+        При отсутствии подходящих задач возвращается пустой массив. Статусы задач не изменяются.
       operationId: getRecommendedTasks
       parameters:
         - name: taskIds
@@ -613,7 +662,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/TaskListAlgorithmResponse'
+                $ref: '#/components/schemas/TaskList'
         '400':
           $ref: '#/components/responses/ValidationError'
         '401':
@@ -632,20 +681,19 @@ paths:
         без учёта регистра. Учитываются задачи с любой ролью участия, в том числе для ADMIN.
         Запрос используется как единая подстрока, порядок символов и пробелы значимы.
         Например, запрос «чёт» найдёт задачу «Подготовить отчёт».
-        При отсутствии совпадений поле `result` содержит пустой массив.
+        При отсутствии совпадений возвращается пустой массив.
         Отсутствующий, пустой или состоящий только из пробелов запрос отклоняется с 400.
         Задачи не дублируются, порядок не гарантируется.
-        `executionTimeMs` включает построение префиксной таблицы КМП и поиск по загруженным задачам,
-        но не запросы к БД и не преобразование DTO в HTTP-ответ.
       operationId: searchTasks
       parameters:
         - name: name
           in: query
           required: true
-          description: Непустая подстрока названия задачи
+          description: Непустая подстрока названия задачи, до 255 символов, без U+0000; пробелы значимы
           schema:
             type: string
             minLength: 1
+            maxLength: 255
             pattern: '\S'
           example: чёт
       responses:
@@ -654,7 +702,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/TaskListAlgorithmResponse'
+                $ref: '#/components/schemas/TaskList'
         '400':
           $ref: '#/components/responses/ValidationError'
         '401':
@@ -777,13 +825,15 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/TaskNotFound'
-    patch:
-      summary: Частично изменить задачу
+    put:
+      summary: Полностью заменить редактируемые поля задачи
       description: >-
-        Передаются только поля, которые нужно изменить. Неуказанные поля не
-        перезаписываются, в том числе при одновременном редактировании разных полей
-        участниками. При изменении одного поля сохраняется значение из последней
-        записи. Пустой объект не изменяет задачу. Изменение доступно владельцу, редактору
+        name, priority и status обязательны. Все редактируемые поля заменяются целиком:
+        отсутствие или null у description сохраняет пустую строку, у deadline удаляет срок,
+        у estimatedDurationMinutes удаляет оценку длительности. Пустой объект отклоняется.
+        ID, автор, дата создания, участники, теги и зависимости сохраняются.
+        При одновременном редактировании сохраняется весь набор полей из последней записи.
+        Изменение доступно владельцу, редактору
         и администратору, которому участие в задаче не требуется.
         Установить статус completed можно только после выполнения всех прямых
         зависимостей задачи. Иначе возвращается 409 с кодом TASK_COMPLETION_BLOCKED.
@@ -1353,6 +1403,20 @@ components:
         enum: [QUICK, INSERTION, MERGE]
         default: MERGE
   schemas:
+    TaskAlgorithmSettings:
+      type: object
+      required: [sortAlgorithm, topNAlgorithm]
+      properties:
+        sortAlgorithm:
+          type: string
+          enum: [MERGE, QUICK, INSERTION]
+          description: Алгоритм GET /tasks при переданном sortBy; изначально MERGE
+          example: MERGE
+        topNAlgorithm:
+          type: string
+          enum: [BST, QUICK, MERGE, INSERTION]
+          description: Алгоритм GET /tasks/top-priority; изначально BST
+          example: BST
     UpdateTagRequest:
       type: object
       additionalProperties: false
@@ -1362,7 +1426,7 @@ components:
           type: string
           minLength: 1
           maxLength: 50
-          description: Новое непустое название тега; пробелы по краям удаляются перед сохранением
+          description: Новое непустое название тега без U+0000; пробельные символы по краям удаляются до проверки длины
           example: Учебный проект
     CreateTagRequest:
       type: object
@@ -1373,7 +1437,7 @@ components:
           type: string
           minLength: 1
           maxLength: 50
-          description: Непустое название тега; пробелы по краям удаляются перед сохранением
+          description: Непустое название тега без U+0000; пробельные символы по краям удаляются до проверки длины
           example: Курсовая
     Tag:
       type: object
@@ -1428,14 +1492,17 @@ components:
           type: string
           minLength: 1
           maxLength: 50
+          pattern: '^[A-Za-z0-9._-]+$'
+          description: Только английские буквы, цифры и символы . _ -; пробельные символы по краям удаляются до валидации
           example: egor
         password:
           type: string
           format: password
           minLength: 8
           maxLength: 32
-          description: До 32 символов. Допускаются только русские и английские буквы, цифры, пробелы и стандартные ASCII-спецсимволы
-          example: strong-password
+          pattern: '^(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])(?=.*[^A-Za-z0-9])[\x21-\x7E]+$'
+          description: От 8 до 32 символов, минимум одна заглавная и одна строчная английская буква, цифра и ASCII-спецсимвол; без пробелов, кириллицы и эмодзи. Пароль не нормализуется
+          example: Example123!
     LoginRequest:
       type: object
       additionalProperties: false
@@ -1445,14 +1512,17 @@ components:
           type: string
           minLength: 1
           maxLength: 50
+          pattern: '^[A-Za-z0-9._-]+$'
+          description: Только английские буквы, цифры и символы . _ -; логин нормализуется так же, как при регистрации
           example: egor
         password:
           type: string
           format: password
           minLength: 8
           maxLength: 32
-          description: До 32 символов. Допускаются только русские и английские буквы, цифры, пробелы и стандартные ASCII-спецсимволы
-          example: strong-password
+          pattern: '^(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])(?=.*[^A-Za-z0-9])[\x21-\x7E]+$'
+          description: Те же требования, что при регистрации; пароль не нормализуется. Нарушение ограничений возвращает единый ответ 401 «Неверный логин или пароль»
+          example: Example123!
     UserResponse:
       type: object
       required: [id, username, role]
@@ -1491,35 +1561,30 @@ components:
     TaskMemberRole:
       type: string
       enum: [owner, editor, viewer]
+    TaskList:
+      type: array
+      description: Список задач
+      items:
+        $ref: '#/components/schemas/TaskListItem'
+      example: []
     TaskListAlgorithmResponse:
       type: object
-      description: Обёртка AlgorithmResponse со списком задач в поле result и временем выполнения алгоритмов
-      additionalProperties: false
-      required:
-        - result
-        - executionTimeMs
+      required: [result, executionTimeMs]
       properties:
         result:
-          type: array
-          items:
-            $ref: '#/components/schemas/TaskListItem'
+          $ref: '#/components/schemas/TaskList'
         executionTimeMs:
           type: number
           format: double
           minimum: 0
-          description: |
-            Время выполнения алгоритмов в миллисекундах с дробной частью, измеренное через System.nanoTime().
-            Загрузка данных из БД, преобразование в ответ и сериализация JSON не включаются.
-            Всегда возвращается фактическое время переданной функции, включая случаи с пустым результатом.
-          example: 1.42
-      example:
-        result: []
-        executionTimeMs: 1.42
+          nullable: true
+          description: Время алгоритма в миллисекундах; null, если сортировка не запускалась. Не включает БД и сборку ответа. Одиночный замер не заменяет бенчмарк.
+          example: 0.173
     TaskListItem:
       description: |
         Компактная задача для списка с владельцем, ролью текущего пользователя и числом участников.
         Эти поля возвращаются во всех списках: обычном, административном, поиске, Top N и рекомендациях.
-        Данные участников загружаются пакетно вне замера executionTimeMs.
+        Данные участников загружаются пакетно.
       allOf:
         - $ref: '#/components/schemas/TaskBase'
         - type: object
@@ -1736,8 +1801,8 @@ components:
       maximum: 2147483647
       description: |
         Предполагаемая длительность в целых минутах. null означает, что задача не оценена.
-        Поле необязательное при создании. В PATCH пропуск поля сохраняет текущую оценку,
-        число заменяет её, а явный null очищает. Дробные JSON-числа не принимаются.
+        Поле необязательное при создании. В PUT число задаёт новую оценку,
+        а отсутствие поля или null очищает её. Дробные JSON-числа не принимаются.
       example: 90
     CreateTaskRequest:
       type: object
@@ -1748,6 +1813,7 @@ components:
           type: string
           minLength: 1
           maxLength: 255
+          description: Непустое название без U+0000; пробельные символы по краям удаляются до проверки длины
           example: Подготовить отчёт
         description:
           type: string
@@ -1784,6 +1850,7 @@ components:
           type: string
           minLength: 1
           maxLength: 255
+          description: Непустое название без U+0000; пробельные символы по краям удаляются до проверки длины
           example: Подготовить отчёт
         description:
           type: string
@@ -1805,17 +1872,20 @@ components:
     UpdateTaskRequest:
       type: object
       additionalProperties: false
+      required: [name, priority, status]
       properties:
         name:
           type: string
           minLength: 1
           maxLength: 255
-          description: Название не должно быть пустым или состоять только из пробельных символов
+          description: Непустое название без U+0000; пробельные символы по краям удаляются до проверки длины
           example: Подготовить итоговый отчёт
         description:
           type: string
+          nullable: true
           maxLength: 5000
-          description: Полный текст заметки или описание задачи
+          default: ''
+          description: Полный текст заметки или описание задачи; отсутствие поля или null сохраняет пустую строку
           example: Добавить в отчёт результаты нагрузочных тестов.
         priority:
           type: integer
@@ -1829,7 +1899,7 @@ components:
           type: string
           nullable: true
           format: date-time
-          description: Передайте null, чтобы удалить срок задачи
+          description: Отсутствие поля или null удаляет срок задачи
           example: '2026-11-20T18:00:00Z'
         estimatedDurationMinutes:
           $ref: '#/components/schemas/EstimatedDurationMinutes'

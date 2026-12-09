@@ -99,9 +99,18 @@ class JooqTaskImportTest {
                 "10", parameters.get(0)
                         .get(7)
         );
-        assertEquals("90", parameters.getFirst().get(6));
-        assertEquals("null", parameters.getFirst().get(13));
-        assertTrue(queries.getFirst().contains("estimated_duration_minutes"));
+        assertEquals(
+                "90", parameters.getFirst()
+                        .get(6)
+        );
+        assertEquals(
+                "null", parameters.getFirst()
+                        .get(13)
+        );
+        assertTrue(
+                queries.getFirst()
+                        .contains("estimated_duration_minutes")
+        );
         assertEquals(List.of("100", "10", "owner", "101", "10", "owner"), parameters.get(1));
     }
 
@@ -135,7 +144,8 @@ class JooqTaskImportTest {
                 members,
                 new TaskFilter(),
                 new TaskSorter(),
-                mock(UserService.class)
+                mock(UserService.class),
+                mock(TaskAlgorithmSettingsService.class)
         );
     }
 }

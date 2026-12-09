@@ -37,7 +37,7 @@ class TaskRepositoryTest {
     // Создаёт пользователя внутри откатываемой транзакции
     @BeforeEach
     void setUp() {
-        userId = userRepository.create("task-" + UUID.randomUUID(), "test-hash")
+        userId = userRepository.create("task-" + UUID.randomUUID())
                 .id();
     }
 
@@ -74,13 +74,11 @@ class TaskRepositoryTest {
                 repository.update(
                         -1L, new TaskUpdateDto(
                                 "Changed",
+                                "",
+                                5,
+                                TaskStatus.planned,
                                 null,
-                                null,
-                                null,
-                                null,
-                                false,
-                                null,
-                                false
+                                null
                         )
                 )
                         .isEmpty()
@@ -90,7 +88,7 @@ class TaskRepositoryTest {
     // Проверяет выборку только задач, в которых пользователь участвует
     @Test
     void returnsOnlyUserTasksWithoutDuplicates() {
-        Long otherUserId = userRepository.create("other-" + UUID.randomUUID(), "test-hash")
+        Long otherUserId = userRepository.create("other-" + UUID.randomUUID())
                 .id();
         TaskDto shared = createTask("Shared");
         TaskDto other = createTask("Other");
@@ -122,9 +120,7 @@ class TaskRepositoryTest {
                 10,
                 TaskStatus.started,
                 deadline.plusDays(1),
-                true,
-                null,
-                false
+                60
         );
 
         TaskDto updated = repository.update(task.id(), update)
@@ -137,6 +133,7 @@ class TaskRepositoryTest {
         assertEquals("New description", saved.description());
         assertEquals(10, saved.priority());
         assertEquals(TaskStatus.started, saved.status());
+        assertEquals(60, saved.estimatedDurationMinutes());
         assertEquals(
                 deadline.plusDays(1)
                         .toInstant(),
@@ -145,31 +142,32 @@ class TaskRepositoryTest {
         );
     }
 
-    // Проверяет сохранность остальных полей при изменении только названия
+    // Проверяет полную замену полей с сохранением ID, автора и даты создания
     @Test
-    void updatesOnlySpecifiedFields() {
+    void replacesAllEditableFields() {
         TaskDto task = createTask("First");
 
         repository.update(
                 task.id(), new TaskUpdateDto(
                         "Changed",
+                        "",
+                        0,
+                        TaskStatus.started,
                         null,
-                        null,
-                        null,
-                        null,
-                        false,
-                        null,
-                        false
+                        null
                 )
         );
 
         TaskDto saved = repository.findById(task.id())
                 .orElseThrow();
         assertEquals("Changed", saved.name());
-        assertEquals(task.description(), saved.description());
-        assertEquals(task.priority(), saved.priority());
-        assertEquals(task.status(), saved.status());
-        assertEquals(task.deadline(), saved.deadline());
+        assertEquals("", saved.description());
+        assertEquals(0, saved.priority());
+        assertEquals(TaskStatus.started, saved.status());
+        assertNull(saved.deadline());
+        assertEquals(task.id(), saved.id());
+        assertEquals(task.createdByUserId(), saved.createdByUserId());
+        assertEquals(task.createdAt(), saved.createdAt());
     }
 
     // Проверяет удаление дедлайна при явно переданном null
@@ -179,14 +177,12 @@ class TaskRepositoryTest {
 
         repository.update(
                 task.id(), new TaskUpdateDto(
+                        task.name(),
+                        task.description(),
+                        task.priority(),
+                        task.status(),
                         null,
-                        null,
-                        null,
-                        null,
-                        null,
-                        true,
-                        null,
-                        false
+                        task.estimatedDurationMinutes()
                 )
         );
 
@@ -204,18 +200,69 @@ class TaskRepositoryTest {
         memberRepository.add(task.id(), userId, TaskMemberRole.owner);
 
         assertEquals(90, task.estimatedDurationMinutes());
-        assertEquals(90, repository.findById(task.id()).orElseThrow().estimatedDurationMinutes());
-        assertEquals(90, repository.findAllByUserId(userId).getFirst().estimatedDurationMinutes());
-        assertEquals(90, repository.findAll().getFirst().estimatedDurationMinutes());
+        assertEquals(
+                90, repository.findById(task.id())
+                        .orElseThrow()
+                        .estimatedDurationMinutes()
+        );
+        assertEquals(
+                90, repository.findAllByUserId(userId)
+                        .getFirst()
+                        .estimatedDurationMinutes()
+        );
+        assertEquals(
+                90, repository.findAll()
+                        .getFirst()
+                        .estimatedDurationMinutes()
+        );
 
-        repository.update(task.id(), new TaskUpdateDto(null, null, null, null, null, false, 45, true));
-        assertEquals(45, repository.findById(task.id()).orElseThrow().estimatedDurationMinutes());
+        repository.update(
+                task.id(), new TaskUpdateDto(
+                        "Estimated",
+                        "Description",
+                        5,
+                        TaskStatus.planned,
+                        deadline,
+                        45
+                )
+        );
+        assertEquals(
+                45, repository.findById(task.id())
+                        .orElseThrow()
+                        .estimatedDurationMinutes()
+        );
 
-        repository.update(task.id(), new TaskUpdateDto("Renamed", null, null, null, null, false, null, false));
-        assertEquals(45, repository.findById(task.id()).orElseThrow().estimatedDurationMinutes());
+        repository.update(
+                task.id(), new TaskUpdateDto(
+                        "Renamed",
+                        "Description",
+                        5,
+                        TaskStatus.planned,
+                        deadline,
+                        45
+                )
+        );
+        assertEquals(
+                45, repository.findById(task.id())
+                        .orElseThrow()
+                        .estimatedDurationMinutes()
+        );
 
-        repository.update(task.id(), new TaskUpdateDto(null, null, null, null, null, false, null, true));
-        assertNull(repository.findById(task.id()).orElseThrow().estimatedDurationMinutes());
+        repository.update(
+                task.id(), new TaskUpdateDto(
+                        "Renamed",
+                        "Description",
+                        5,
+                        TaskStatus.planned,
+                        deadline,
+                        null
+                )
+        );
+        assertNull(
+                repository.findById(task.id())
+                        .orElseThrow()
+                        .estimatedDurationMinutes()
+        );
     }
 
     // Проверяет ограничение БД для нулевой и отрицательной длительности

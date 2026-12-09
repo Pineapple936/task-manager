@@ -1,29 +1,50 @@
 package com.team.task_manager.controller.task.entity;
 
-import com.team.task_manager.controller.entity.response.AlgorithmResponse;
 import com.team.task_manager.controller.tag.entity.response.TagResponse;
+import com.team.task_manager.controller.entity.response.AlgorithmResponse;
 import com.team.task_manager.controller.task.entity.request.CreateTaskRequest;
 import com.team.task_manager.controller.task.entity.request.CreateAdminTaskRequest;
 import com.team.task_manager.controller.task.entity.request.UpdateTaskRequest;
+import com.team.task_manager.controller.task.entity.request.UpdateTaskAlgorithmSettingsRequest;
 import com.team.task_manager.controller.task.entity.request.TaskListRequest;
 import com.team.task_manager.controller.task.entity.response.TaskDependencyResponse;
 import com.team.task_manager.controller.task.entity.response.TaskDetailsResponse;
 import com.team.task_manager.controller.task.entity.response.TaskListItemResponse;
 import com.team.task_manager.controller.task.entity.response.TaskMemberResponse;
 import com.team.task_manager.controller.task.entity.response.TaskOwnerResponse;
+import com.team.task_manager.controller.task.entity.response.TaskAlgorithmSettingsResponse;
 import com.team.task_manager.jooq.generated.enums.TaskMemberRole;
 import com.team.task_manager.jooq.generated.enums.TaskStatus;
 import com.team.task_manager.repository.task.entity.TaskDto;
 import com.team.task_manager.repository.task.entity.TaskMemberDto;
 import com.team.task_manager.repository.task.entity.TaskUpdateDto;
-import com.team.task_manager.service.algorithm.AlgorithmResult;
+import com.team.task_manager.repository.task.algorithm.entity.TaskAlgorithmSettingsDto;
 import com.team.task_manager.service.task.entity.filter.TaskFilterCriteria;
+import com.team.task_manager.service.algorithm.entity.AlgorithmResult;
 import java.util.List;
 import java.util.Map;
 import org.springframework.stereotype.Component;
 
 @Component
 public class TaskMapper {
+
+    public TaskAlgorithmSettingsDto toDto(
+            UpdateTaskAlgorithmSettingsRequest request
+    ) {
+        return new TaskAlgorithmSettingsDto(
+                request.sortAlgorithm(),
+                request.topNAlgorithm()
+        );
+    }
+
+    public TaskAlgorithmSettingsResponse toResponse(
+            TaskAlgorithmSettingsDto settings
+    ) {
+        return new TaskAlgorithmSettingsResponse(
+                settings.sortAlgorithm(),
+                settings.topNAlgorithm()
+        );
+    }
 
     public TaskFilterCriteria toFilterCriteria(
             TaskListRequest request
@@ -65,17 +86,24 @@ public class TaskMapper {
             Long currentUserId
     ) {
         return new AlgorithmResponse<>(
-                result.result()
-                        .stream()
-                        .map(
-                                task -> toListItemResponse(
-                                        task, membersByTask.getOrDefault(task.id(), List.of()),
-                                        currentUserId
-                                )
-                        )
-                        .toList(),
+                toListResponse(result.result(), membersByTask, currentUserId),
                 result.executionTimeMs()
         );
+    }
+
+    public List<TaskListItemResponse> toListResponse(
+            List<TaskDto> tasks,
+            Map<Long, List<TaskMemberDto>> membersByTask,
+            Long currentUserId
+    ) {
+        return tasks.stream()
+                .map(
+                        task -> toListItemResponse(
+                                task, membersByTask.getOrDefault(task.id(), List.of()),
+                                currentUserId
+                        )
+                )
+                .toList();
     }
 
     public TaskDto toCreateDto(
@@ -101,24 +129,12 @@ public class TaskMapper {
             UpdateTaskRequest request
     ) {
         return new TaskUpdateDto(
-                request.name()
-                        .orElse(null),
-                request.description()
-                        .orElse(null),
-                request.priority()
-                        .orElse(null),
-                toDatabaseStatus(
-                        request.status()
-                                .orElse(null)
-                ),
-                request.deadline()
-                        .orElse(null),
-                request.deadline()
-                        .isPresent(),
+                request.name(),
+                request.description() == null ? "" : request.description(),
+                request.priority(),
+                toDatabaseStatus(request.status()),
+                request.deadline(),
                 request.estimatedDurationMinutes()
-                        .orElse(null),
-                request.estimatedDurationMinutes()
-                        .isPresent()
         );
     }
 

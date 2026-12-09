@@ -20,6 +20,12 @@ public record ImportedTask(
         Integer estimatedDurationMinutes,
         Long ownerUserId
 ) {
+    public ImportedTask {
+        if (name != null) {
+            name = name.strip();
+        }
+    }
+
     public TaskDto toDto() {
         return new TaskDto(
                 null,

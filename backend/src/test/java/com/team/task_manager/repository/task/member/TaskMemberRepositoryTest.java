@@ -33,7 +33,7 @@ class TaskMemberRepositoryTest {
     // Создаёт пользователя и задачу внутри откатываемой транзакции
     @BeforeEach
     void setUp() {
-        user = userRepository.create("member-" + UUID.randomUUID(), "test-hash");
+        user = userRepository.create("member-" + UUID.randomUUID());
         task = createTask("Task");
     }
 
@@ -63,7 +63,7 @@ class TaskMemberRepositoryTest {
     void findsMembersForSelectedTasks() {
         TaskDto second = createTask("Second");
         TaskDto excluded = createTask("Excluded");
-        UserDto other = userRepository.create("other-" + UUID.randomUUID(), "test-hash");
+        UserDto other = userRepository.create("other-" + UUID.randomUUID());
         repository.add(task.id(), user.id(), TaskMemberRole.owner);
         repository.add(task.id(), other.id(), TaskMemberRole.editor);
         repository.add(second.id(), other.id(), TaskMemberRole.owner);

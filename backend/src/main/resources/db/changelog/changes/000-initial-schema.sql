@@ -22,6 +22,7 @@ CREATE TABLE tasks (
   deadline TIMESTAMP WITH TIME ZONE,
   created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT chk_tasks_description_length CHECK (char_length(description) <= 5000),
   CONSTRAINT fk_tasks_created_by_user
     FOREIGN KEY (created_by_user_id) REFERENCES users (id) ON DELETE RESTRICT
 );

@@ -10,6 +10,10 @@ public record LoginRequest(
                 max = 50,
                 message = "Имя пользователя должно содержать не больше 50 символов"
         )
+        @Pattern(
+                regexp = "[A-Za-z0-9._-]+",
+                message = "Логин может содержать только английские буквы, цифры и символы . _ -"
+        )
         String username,
         @NotBlank(message = "Пароль не должен быть пустым")
         @Size(
@@ -18,9 +22,14 @@ public record LoginRequest(
                 message = "Пароль должен содержать от 8 до 32 символов"
         )
         @Pattern(
-                regexp = "[\\x20-\\x7EА-Яа-яЁё]*",
-                message = "Допустимы только русские и английские буквы, цифры, пробелы и стандартные спецсимволы"
+                regexp = "(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])(?=.*[^A-Za-z0-9])[\\x21-\\x7E]+",
+                message = "Пароль должен содержать заглавную и строчную английские буквы, цифру и ASCII-спецсимвол; пробелы и другие символы запрещены"
         )
         String password
 ) {
+    public LoginRequest {
+        if (username != null) {
+            username = username.strip();
+        }
+    }
 }

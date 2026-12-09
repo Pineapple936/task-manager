@@ -57,12 +57,10 @@ public class JooqUserRepository implements UserRepository {
 
     @Override
     public UserDto create(
-            String username,
-            String passwordHash
+            String username
     ) {
         UsersRecord user = dsl.insertInto(USERS)
                 .set(USERS.USERNAME, username)
-                .set(USERS.PASSWORD_HASH, passwordHash)
                 .set(USERS.ROLE, USER)
                 .returning()
                 .fetchSingle();
@@ -85,7 +83,6 @@ public class JooqUserRepository implements UserRepository {
         return new UserDto(
                 record.get(USERS.ID),
                 record.get(USERS.USERNAME),
-                record.get(USERS.PASSWORD_HASH),
                 UserRole.valueOf(
                         record.get(USERS.ROLE)
                                 .getLiteral()

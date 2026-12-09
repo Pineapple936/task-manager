@@ -25,14 +25,12 @@ class UserServiceTest {
         UserDto user = new UserDto(
                 1L,
                 "Egor",
-                "hash",
                 UserRole.USER,
                 null
         );
         UserDto other = new UserDto(
                 2L,
                 "stepa",
-                "hash",
                 UserRole.USER,
                 null
         );
@@ -50,7 +48,6 @@ class UserServiceTest {
                         new UserDto(
                                 1L,
                                 "egor",
-                                "hash",
                                 UserRole.USER,
                                 null
                         )

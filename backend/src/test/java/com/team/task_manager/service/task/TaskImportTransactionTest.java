@@ -43,12 +43,10 @@ class TaskImportTransactionTest {
     void createUser() {
         userId = dsl.insertInto(USERS)
                 .set(USERS.USERNAME, "import-test-" + UUID.randomUUID())
-                .set(USERS.PASSWORD_HASH, "test-hash")
                 .returning(USERS.ID)
                 .fetchSingle(USERS.ID);
         otherUserId = dsl.insertInto(USERS)
                 .set(USERS.USERNAME, "import-test-" + UUID.randomUUID())
-                .set(USERS.PASSWORD_HASH, "test-hash")
                 .returning(USERS.ID)
                 .fetchSingle(USERS.ID);
     }

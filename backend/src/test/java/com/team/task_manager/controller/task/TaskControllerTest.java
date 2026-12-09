@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -24,7 +25,7 @@ import com.team.task_manager.jooq.generated.enums.TaskMemberRole;
 import com.team.task_manager.jooq.generated.enums.TaskStatus;
 import com.team.task_manager.repository.task.entity.TaskDto;
 import com.team.task_manager.repository.task.entity.TaskMemberDto;
-import com.team.task_manager.service.algorithm.AlgorithmResult;
+import com.team.task_manager.repository.task.entity.TaskUpdateDto;
 import com.team.task_manager.service.security.entity.AuthenticatedUser;
 import com.team.task_manager.repository.user.entity.UserRole;
 import com.team.task_manager.service.task.TaskMemberService;
@@ -33,7 +34,6 @@ import com.team.task_manager.service.task.TaskImportService;
 import com.team.task_manager.service.task.entity.filter.TaskFilterCriteria;
 import com.team.task_manager.service.task.entity.sort.SortDirection;
 import com.team.task_manager.service.task.entity.sort.TaskSortField;
-import com.team.task_manager.service.task.entity.sort.TopNAlgorithm;
 import java.time.OffsetDateTime;
 import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
@@ -71,7 +71,6 @@ class TaskControllerTest {
         JacksonConfig config = new JacksonConfig();
         var builder = JsonMapper.builder()
                 .findAndAddModules();
-        builder.addModule(config.jsonNullableModule());
         config.rejectFloatingPointIntegers()
                 .customize(builder);
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
@@ -111,27 +110,22 @@ class TaskControllerTest {
         verifyNoInteractions(taskService);
     }
 
-    // Проверяет, что Top N всегда использует BST независимо от параметра algorithm
+    // Проверяет, что параметр algorithm не передаётся пользователем в сервис Top N
     @ParameterizedTest
     @ValueSource(
             strings = {"/tasks/top-priority?n=3", "/tasks/top-priority?n=3&algorithm=QUICK",
                     "/tasks/top-priority?n=3&algorithm=unknown"}
     )
-    void alwaysUsesBstForTopN(
+    void ignoresAlgorithmParameterForTopN(
             String url
     ) throws Exception {
-        when(taskService.getTopNPriorityTasks(USER_ID, 3, TopNAlgorithm.BST)).thenReturn(
-                new AlgorithmResult<>(
-                        java.util.List.of(),
-                        0
-                )
-        );
+        when(taskService.getTopNPriorityTasks(USER_ID, 3)).thenReturn(java.util.List.of());
 
         mockMvc.perform(get(url))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result").isEmpty());
+                .andExpect(jsonPath("$").isEmpty());
 
-        verify(taskService).getTopNPriorityTasks(USER_ID, 3, TopNAlgorithm.BST);
+        verify(taskService).getTopNPriorityTasks(USER_ID, 3);
     }
 
     // Проверяет ответ 409 при завершении задачи с невыполненными зависимостями
@@ -141,8 +135,8 @@ class TaskControllerTest {
                 .thenThrow(new TaskCompletionBlockedException(20L));
 
         mockMvc.perform(
-                patch("/tasks/20").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"status\":\"completed\"}")
+                put("/tasks/20").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Task\",\"priority\":5,\"status\":\"completed\"}")
         )
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.status").value(409))
@@ -184,12 +178,8 @@ class TaskControllerTest {
                 null,
                 null
         );
-        when(taskService.findAll(USER_ID, emptyFilter, null, SortDirection.ASC)).thenReturn(
-                new AlgorithmResult<>(
-                        java.util.List.of(),
-                        0
-                )
-        );
+        when(taskService.findAll(USER_ID, emptyFilter, null, SortDirection.ASC))
+                .thenReturn(java.util.List.of());
 
         mockMvc.perform(get(url))
                 .andExpect(status().isOk());
@@ -213,12 +203,7 @@ class TaskControllerTest {
                                 Set.of(1L, 2L)
                         ), TaskSortField.DEADLINE, SortDirection.DESC
                 )
-        ).thenReturn(
-                new AlgorithmResult<>(
-                        java.util.List.of(),
-                        0
-                )
-        );
+        ).thenReturn(java.util.List.of());
 
         mockMvc.perform(
                 get("/tasks").queryParam("status", "planned")
@@ -332,53 +317,106 @@ class TaskControllerTest {
     @Test
     void updatesTaskWithoutResponseBody() throws Exception {
         mockMvc.perform(
-                patch("/tasks/20").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"name\":\"Updated task\"}")
+                put("/tasks/20").contentType(MediaType.APPLICATION_JSON)
+                        .content(
+                                "{\"name\":\"Updated task\",\"priority\":0,\"status\":\"planned\"}"
+                        )
         )
                 .andExpect(status().isNoContent())
                 .andExpect(content().string(""));
 
-        verify(taskService).update(eq(20L), any(), eq(USER_ID));
+        verify(taskService).update(
+                20L, new TaskUpdateDto(
+                        "Updated task",
+                        "",
+                        0,
+                        TaskStatus.planned,
+                        null,
+                        null
+                ), USER_ID
+        );
         verifyNoInteractions(taskMemberService);
     }
 
-    // Проверяет установку, очистку и пропуск длительности в PATCH
+    // Проверяет передачу всех полей полной замены в сервис
     @Test
-    void passesEstimatedDurationUpdateAndPresenceToService() throws Exception {
+    void passesAllReplacementFieldsToService() throws Exception {
         mockMvc.perform(
-                patch("/tasks/20").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"estimatedDurationMinutes\":90}")
+                put("/tasks/20").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Changed","description":"New description","priority":10,
+                                 "status":"started","deadline":"2026-12-15T12:00:00Z",
+                                 "estimatedDurationMinutes":90}
+                                """)
         )
                 .andExpect(status().isNoContent());
         verify(taskService).update(
-                eq(20L),
-                argThat(
-                        update -> update.estimatedDurationSpecified() && Integer.valueOf(90)
-                                .equals(update.estimatedDurationMinutes())
-                ), eq(USER_ID)
+                20L, new TaskUpdateDto(
+                        "Changed",
+                        "New description",
+                        10,
+                        TaskStatus.started,
+                        OffsetDateTime.parse("2026-12-15T12:00:00Z"),
+                        90
+                ), USER_ID
         );
+    }
 
+    // Проверяет очистку необязательных полей при явном null
+    @Test
+    void clearsOptionalFieldsWithExplicitNull() throws Exception {
         mockMvc.perform(
-                patch("/tasks/20").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"estimatedDurationMinutes\":null}")
+                put("/tasks/20").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Task","priority":5,"status":"planned",
+                                 "description":null,"deadline":null,"estimatedDurationMinutes":null}
+                                """)
         )
                 .andExpect(status().isNoContent());
         verify(taskService).update(
-                eq(20L),
-                argThat(
-                        update -> update.estimatedDurationSpecified()
-                                && update.estimatedDurationMinutes() == null
-                ), eq(USER_ID)
+                20L, new TaskUpdateDto(
+                        "Task",
+                        "",
+                        5,
+                        TaskStatus.planned,
+                        null,
+                        null
+                ), USER_ID
         );
+    }
 
+    // Проверяет отказ при отсутствии обязательных полей полной замены
+    @ParameterizedTest
+    @ValueSource(
+            strings = {"{}", "{\"priority\":5,\"status\":\"planned\"}",
+                    "{\"name\":\"Task\",\"status\":\"planned\"}",
+                    "{\"name\":\"Task\",\"priority\":5}",
+                    "{\"name\":\" \",\"priority\":5,\"status\":\"planned\"}",
+                    "{\"name\":null,\"priority\":5,\"status\":\"planned\"}",
+                    "{\"name\":\"Task\",\"priority\":null,\"status\":\"planned\"}",
+                    "{\"name\":\"Task\",\"priority\":5,\"status\":null}"}
+    )
+    void rejectsIncompleteReplacement(
+            String body
+    ) throws Exception {
+        mockMvc.perform(
+                put("/tasks/20").contentType(MediaType.APPLICATION_JSON)
+                        .content(body)
+        )
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("VALIDATION_ERROR"));
+        verifyNoInteractions(taskService, taskMemberService);
+    }
+
+    // Проверяет отсутствие прежней ручки частичного изменения задачи
+    @Test
+    void rejectsPatchForTask() throws Exception {
         mockMvc.perform(
                 patch("/tasks/20").contentType(MediaType.APPLICATION_JSON)
-                        .content("{}")
+                        .content("{\"name\":\"Task\",\"priority\":5,\"status\":\"planned\"}")
         )
-                .andExpect(status().isNoContent());
-        verify(taskService).update(
-                eq(20L), argThat(update -> !update.estimatedDurationSpecified()), eq(USER_ID)
-        );
+                .andExpect(status().isMethodNotAllowed());
+        verifyNoInteractions(taskService, taskMemberService);
     }
 
     // Проверяет валидацию длительности при создании и изменении без вызова сервиса
@@ -397,8 +435,13 @@ class TaskControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").value("VALIDATION_ERROR"));
         mockMvc.perform(
-                patch("/tasks/20").contentType(MediaType.APPLICATION_JSON)
-                        .content(body)
+                put("/tasks/20").contentType(MediaType.APPLICATION_JSON)
+                        .content(
+                                """
+                                        {"name":"Task","priority":5,"status":"planned","estimatedDurationMinutes":%s}
+                                        """
+                                        .formatted(duration)
+                        )
         )
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").value("VALIDATION_ERROR"));
@@ -538,8 +581,7 @@ class TaskControllerTest {
         verify(taskService).delete(20L, USER_ID);
     }
 
-    // Проверяет список задач и время во всех четырёх ответах без описания и
-    // участников
+    // Проверяет массив задач во всех четырёх ответах без описания и участников
     @Test
     void returnsTaskListWithoutLongDescription() throws Exception {
         TaskDto task = new TaskDto(
@@ -556,21 +598,11 @@ class TaskControllerTest {
                 java.util.List.of(),
                 java.util.List.of()
         );
-        when(taskService.findAll(eq(USER_ID), any(), any(), any())).thenReturn(
-                new AlgorithmResult<>(
-                        java.util.List.of(task),
-                        1.42
-                )
-        );
-
-        var timedTasks = new AlgorithmResult<>(
-                java.util.List.of(task),
-                1.42
-        );
-        when(taskService.searchTasks(USER_ID, "Task")).thenReturn(timedTasks);
-        when(taskService.getTopNPriorityTasks(USER_ID, 5, TopNAlgorithm.BST))
-                .thenReturn(timedTasks);
-        when(taskService.getRecommendedOrder(USER_ID, null)).thenReturn(timedTasks);
+        var tasks = java.util.List.of(task);
+        when(taskService.findAll(eq(USER_ID), any(), any(), any())).thenReturn(tasks);
+        when(taskService.searchTasks(USER_ID, "Task")).thenReturn(tasks);
+        when(taskService.getTopNPriorityTasks(USER_ID, 5)).thenReturn(tasks);
+        when(taskService.getRecommendedOrder(USER_ID, null)).thenReturn(tasks);
         when(taskMemberService.findAllByTaskIds(java.util.List.of(20L), USER_ID)).thenReturn(
                 java.util.Map.of(
                         20L, java.util.List.of(
@@ -588,17 +620,17 @@ class TaskControllerTest {
                 "/tasks/recommended"}) {
             mockMvc.perform(get(url))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.result[0].id").value(20))
-                    .andExpect(jsonPath("$.result[0].name").value("Task"))
-                    .andExpect(jsonPath("$.result[0].estimatedDurationMinutes").value(90))
-                    .andExpect(jsonPath("$.result[0].description").doesNotExist())
-                    .andExpect(jsonPath("$.result[0].members").doesNotExist())
-                    .andExpect(jsonPath("$.result[0].owner.id").value(USER_ID))
-                    .andExpect(jsonPath("$.result[0].owner.username").value("egor"))
-                    .andExpect(jsonPath("$.result[0].owner.passwordHash").doesNotExist())
-                    .andExpect(jsonPath("$.result[0].currentUserRole").value("owner"))
-                    .andExpect(jsonPath("$.result[0].memberCount").value(1))
-                    .andExpect(jsonPath("$.executionTimeMs").value(1.42));
+                    .andExpect(jsonPath("$").isArray())
+                    .andExpect(jsonPath("$[0].id").value(20))
+                    .andExpect(jsonPath("$[0].name").value("Task"))
+                    .andExpect(jsonPath("$[0].estimatedDurationMinutes").value(90))
+                    .andExpect(jsonPath("$[0].description").doesNotExist())
+                    .andExpect(jsonPath("$[0].members").doesNotExist())
+                    .andExpect(jsonPath("$[0].owner.id").value(USER_ID))
+                    .andExpect(jsonPath("$[0].owner.username").value("egor"))
+                    .andExpect(jsonPath("$[0].owner.passwordHash").doesNotExist())
+                    .andExpect(jsonPath("$[0].currentUserRole").value("owner"))
+                    .andExpect(jsonPath("$[0].memberCount").value(1));
         }
         verify(taskMemberService, times(4)).findAllByTaskIds(java.util.List.of(20L), USER_ID);
     }
@@ -609,16 +641,12 @@ class TaskControllerTest {
     void passesSelectedTasksToRecommendations(
             String query
     ) throws Exception {
-        when(taskService.getRecommendedOrder(USER_ID, java.util.List.of(20L, 21L))).thenReturn(
-                new AlgorithmResult<>(
-                        java.util.List.of(),
-                        0
-                )
-        );
+        when(taskService.getRecommendedOrder(USER_ID, java.util.List.of(20L, 21L)))
+                .thenReturn(java.util.List.of());
 
         mockMvc.perform(get("/tasks/recommended?" + query))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result").isEmpty());
+                .andExpect(jsonPath("$").isEmpty());
 
         verify(taskService).getRecommendedOrder(USER_ID, java.util.List.of(20L, 21L));
     }
@@ -626,16 +654,12 @@ class TaskControllerTest {
     // Проверяет, что пустой список ID не заменяется отсутствующим параметром
     @Test
     void passesEmptySelectionToRecommendations() throws Exception {
-        when(taskService.getRecommendedOrder(USER_ID, java.util.List.of())).thenReturn(
-                new AlgorithmResult<>(
-                        java.util.List.of(),
-                        0
-                )
-        );
+        when(taskService.getRecommendedOrder(USER_ID, java.util.List.of()))
+                .thenReturn(java.util.List.of());
 
         mockMvc.perform(get("/tasks/recommended?taskIds="))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result").isEmpty());
+                .andExpect(jsonPath("$").isEmpty());
 
         verify(taskService).getRecommendedOrder(USER_ID, java.util.List.of());
     }
@@ -651,8 +675,11 @@ class TaskControllerTest {
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.error").value("VALIDATION_ERROR"));
             mockMvc.perform(
-                    patch("/tasks/20").contentType(MediaType.APPLICATION_JSON)
-                            .content("{\"priority\":" + priority + "}")
+                    put("/tasks/20").contentType(MediaType.APPLICATION_JSON)
+                            .content(
+                                    "{\"name\":\"Task\",\"status\":\"planned\",\"priority\":"
+                                            + priority + "}"
+                            )
             )
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.error").value("VALIDATION_ERROR"));

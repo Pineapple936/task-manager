@@ -4,6 +4,8 @@ import com.team.task_manager.controller.user.entity.UserMapper;
 import com.team.task_manager.controller.user.entity.response.UserSearchResponse;
 import com.team.task_manager.service.user.UserService;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+import jakarta.validation.constraints.Pattern;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.validation.annotation.Validated;
@@ -24,6 +26,14 @@ public class UserController {
     public List<UserSearchResponse> searchUsers(
             @RequestParam("query")
             @NotBlank
+            @Size(
+                    max = 50,
+                    message = "Поисковый запрос должен содержать не больше 50 символов"
+            )
+            @Pattern(
+                    regexp = "[^\\x00]*",
+                    message = "Текст не должен содержать нулевой символ"
+            )
             String query
     ) {
         return userService.searchUsers(query)

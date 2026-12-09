@@ -59,6 +59,7 @@ public class UserService {
 
         return allUsers.stream()
                 .filter(user -> matcher.contains(user.username()))
+                .limit(10)
                 .toList();
     }
 }

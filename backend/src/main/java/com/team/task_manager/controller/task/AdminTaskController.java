@@ -16,6 +16,8 @@ import com.team.task_manager.service.task.entity.sort.SortAlgorithm;
 import com.team.task_manager.service.task.entity.sort.TopNAlgorithm;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Size;
+import jakarta.validation.constraints.Pattern;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -25,7 +27,7 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
-import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -66,6 +68,14 @@ public class AdminTaskController {
             )
             Long userId,
             @RequestParam(required = false)
+            @Size(
+                    max = 255,
+                    message = "Поисковый запрос должен содержать не больше 255 символов"
+            )
+            @Pattern(
+                    regexp = "[^\\x00]*",
+                    message = "Текст не должен содержать нулевой символ"
+            )
             String query,
             @Valid
             @ModelAttribute
@@ -149,7 +159,7 @@ public class AdminTaskController {
         return taskMapper.toDetailsResponse(task, taskMemberService.findAll(task.id(), user.id()));
     }
 
-    @PatchMapping("/{taskId}")
+    @PutMapping("/{taskId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void update(
             @PathVariable

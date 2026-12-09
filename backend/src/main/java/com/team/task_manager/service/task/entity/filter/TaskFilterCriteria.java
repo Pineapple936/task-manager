@@ -45,6 +45,14 @@ public record TaskFilterCriteria(
     }
 
     public TaskFilterCriteria {
+        if (query != null && query.length() > 255) {
+            throw new InvalidTaskFilterException(
+                    "Поисковый запрос должен содержать не больше 255 символов"
+            );
+        }
+        if (query != null && query.indexOf('\0') >= 0) {
+            throw new InvalidTaskFilterException("Текст не должен содержать нулевой символ");
+        }
         query = query == null || query.isBlank() ? null : query;
         if (tagIds != null) {
             if (tagIds.stream()

@@ -217,30 +217,16 @@ public class JooqTaskRepository implements TaskRepository {
             Long taskId,
             TaskUpdateDto update
     ) {
-        var query = dsl.update(TASKS)
-                .set(TASKS.UPDATED_AT, currentOffsetDateTime());
-
-        if (update.name() != null) {
-            query.set(TASKS.NAME, update.name());
-        }
-        if (update.description() != null) {
-            query.set(TASKS.DESCRIPTION, update.description());
-        }
-        if (update.priority() != null) {
-            query.set(TASKS.PRIORITY, update.priority());
-        }
-        if (update.status() != null) {
-            query.set(TASKS.STATUS, update.status());
-        }
-        if (update.deadlineSpecified()) {
-            query.set(TASKS.DEADLINE, update.deadline());
-        }
-        if (update.estimatedDurationSpecified()) {
-            query.set(TASKS.ESTIMATED_DURATION_MINUTES, update.estimatedDurationMinutes());
-        }
-
         return Optional.ofNullable(
-                query.where(TASKS.ID.eq(taskId))
+                dsl.update(TASKS)
+                        .set(TASKS.NAME, update.name())
+                        .set(TASKS.DESCRIPTION, update.description())
+                        .set(TASKS.PRIORITY, update.priority())
+                        .set(TASKS.STATUS, update.status())
+                        .set(TASKS.DEADLINE, update.deadline())
+                        .set(TASKS.ESTIMATED_DURATION_MINUTES, update.estimatedDurationMinutes())
+                        .set(TASKS.UPDATED_AT, currentOffsetDateTime())
+                        .where(TASKS.ID.eq(taskId))
                         .returning()
                         .fetchOne()
         )
