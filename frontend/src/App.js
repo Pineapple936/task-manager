@@ -93,6 +93,76 @@ function recommendedPath(ids = null) {
   return '/tasks/recommended?' + new URLSearchParams({taskIds: unique.join(',')});
 }
 
+// Планирование зависимостей без записи на сервер: проверяем весь доступный граф.
+function planDependencyChanges(tasks, additions, removals = []) {
+  const graph = new Map(tasks.map(task => [task.id, new Set((task.dependencies || []).map(dep => dep.id))]));
+  const deleted = [];
+  for (const edge of removals) {
+    if (graph.get(edge.taskId)?.delete(edge.dependencyId)) deleted.push(edge);
+  }
+  function reaches(from, target) {
+    const seen = new Set(), pending = [from];
+    while (pending.length) {
+      const id = pending.pop();
+      if (id === target) return true;
+      if (seen.has(id)) continue;
+      seen.add(id); pending.push(...(graph.get(id) || []));
+    }
+    return false;
+  }
+  const added = [];
+  for (const edge of additions) {
+    const { taskId, dependencyId } = edge;
+    if (taskId === dependencyId) throw new Error('Задача не может зависеть от самой себя.');
+    if (!graph.has(taskId)) throw new Error('Одна из выбранных задач больше недоступна.');
+    if (graph.get(taskId).has(dependencyId)) continue;
+    if (!graph.has(dependencyId)) throw new Error('Одна из выбранных задач больше недоступна.');
+    if (reaches(dependencyId, taskId)) throw new Error('Выбранные связи образуют цикл зависимостей. Измените выбор или порядок.');
+    graph.get(taskId).add(dependencyId); added.push(edge);
+  }
+  return { additions: added, removals: deleted };
+}
+
+// Независимые предшественники/последователи не обязаны выполняться по очереди.
+function relativeEdges(anchor, before, after, orderedBefore = false, orderedAfter = false) {
+  const edges = [...before.map(dependencyId => ({taskId: anchor, dependencyId})),
+    ...after.map(taskId => ({taskId, dependencyId: anchor}))];
+  for (const [ids, ordered] of [[before, orderedBefore], [after, orderedAfter]]) {
+    if (ordered) for (let i = 1; i < ids.length; i++) edges.push({taskId: ids[i], dependencyId: ids[i-1]});
+  }
+  return edges;
+}
+
+function relativeRemovals(anchor, initialBefore, initialAfter, before, after) {
+  return [...initialBefore.filter(id => !before.includes(id)).map(dependencyId => ({taskId: anchor, dependencyId})),
+    ...initialAfter.filter(id => !after.includes(id)).map(taskId => ({taskId, dependencyId: anchor}))];
+}
+
+async function checkDependencyPermissions(plan, user, newId = null) {
+  if (user.role === 'ADMIN') return;
+  const ids = [...new Set([...plan.additions, ...plan.removals].map(edge => edge.taskId))].filter(id => id !== newId);
+  for (const id of ids) {
+    const full = await api('/tasks/' + id);
+    const role = full.members?.find(member => member.userId === user.id)?.role;
+    if (!['owner', 'editor'].includes(role)) throw new Error('Нет прав менять связи задачи «' + full.name + '».');
+  }
+}
+
+async function writeDependencyChanges(plan, anchor, actualId) {
+  const resolve = id => id === anchor ? actualId : id;
+  let done = 0;
+  try {
+    for (const [method, edges] of [['DELETE', plan.removals], ['POST', plan.additions]]) {
+      for (const {taskId, dependencyId} of edges) {
+        await api('/tasks/' + resolve(taskId) + '/dependencies/' + resolve(dependencyId), method);
+        done++;
+      }
+    }
+  } catch (err) {
+    throw new Error((done ? 'Уже сохранено изменений связей: ' + done + '. ' : '') + err.message);
+  }
+}
+
 function planChain(selected, tasks) {
   if (selected.length < 2 || new Set(selected).size !== selected.length) throw new Error('Выберите не менее двух разных задач.');
   const graph = new Map(tasks.map(task => [task.id, new Set((task.dependencies || []).map(dep => dep.id))]));
@@ -208,6 +278,26 @@ function Auth({ onLogin, register, onSwitch }) {
   </form></main>;
 }
 
+function DependencyGroup({ title, help, choices, selected, otherSelected, onChange, ordered, onOrdered }) {
+  const [search, setSearch] = useState('');
+  const names = new Map(choices.map(item => [item.id, item.name]));
+  const shown = choices.filter(item => selected.includes(item.id) || item.name.toLocaleLowerCase('ru').includes(search.trim().toLocaleLowerCase('ru')));
+  function move(index, delta) {
+    const next = [...selected];
+    [next[index], next[index + delta]] = [next[index + delta], next[index]];
+    onChange(next);
+  }
+  return <section className="dependency-group stack">
+    <h3>{title} ({selected.length})</h3><p>{help}</p>
+    <label>Найти задачу<input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Название задачи"/></label>
+    {shown.length ? <div className="choice-list">{shown.map(item => <label className="check-option" key={item.id}><input type="checkbox" checked={selected.includes(item.id)} disabled={otherSelected.includes(item.id)} onChange={event => onChange(event.target.checked ? [...selected,item.id] : selected.filter(id => id !== item.id))}/><span className="record-name">{item.name}</span>{otherSelected.includes(item.id) && <small>Выбрана в другом направлении</small>}</label>)}</div> : <small>Нет задач по текущим условиям.</small>}
+    {selected.length > 1 && <>
+      <label className="check-option dependency-order-toggle"><input type="checkbox" checked={ordered} onChange={event => onOrdered(event.target.checked)}/>Задать порядок внутри этой группы</label>
+      {ordered ? <><ol className="chain-list">{selected.map((id,i) => <li className="row" key={id}><span className="record-name">{i+1}. {names.get(id) || 'Недоступная задача'}</span><button type="button" className="secondary" disabled={i === 0} aria-label="Переместить выше" onClick={() => move(i,-1)}>↑</button><button type="button" className="secondary" disabled={i === selected.length - 1} aria-label="Переместить ниже" onClick={() => move(i,1)}>↓</button></li>)}</ol><p className="chain-preview">{selected.map(id => names.get(id) || 'Недоступная задача').join(' → ')}</p></> : <small>Порядок между выбранными задачами не задаётся. Учитываются уже существующие зависимости.</small>}
+    </>}
+  </section>;
+}
+
 function TaskForm({ task, onSave, onCancel, tags = [], directory, user, allTasks = [], adminCreate = false }) {
   const dialog = useRef(null);
   const [busy, setBusy] = useState(false);
@@ -218,8 +308,12 @@ function TaskForm({ task, onSave, onCancel, tags = [], directory, user, allTasks
   const [newMembers, setNewMembers] = useState([]);
   const [memberChanges, setMemberChanges] = useState({});
   const [ownerId, setOwnerId] = useState(user.id);
-  const [dependencies, setDependencies] = useState((task?.dependencies || []).map(item => item.id));
-  const [dependencySearch, setDependencySearch] = useState('');
+  const [initialBefore] = useState(() => (task?.dependencies || []).map(item => item.id));
+  const [initialAfter] = useState(() => task ? directLinks(task, allTasks).after.map(item => item.id) : []);
+  const [dependencies, setDependencies] = useState(initialBefore);
+  const [successors, setSuccessors] = useState(initialAfter);
+  const [orderedBefore, setOrderedBefore] = useState(false);
+  const [orderedAfter, setOrderedAfter] = useState(false);
   const dependencyChoices = [...new Map([...allTasks, ...(task?.dependencies || [])].map(item => [item.id, item])).values()].filter(item => item.id !== task?.id);
   const [selectedTags, setSelectedTags] = useState((task?.tags || []).map(tag => tag.id));
   const [newTags, setNewTags] = useState([]);
@@ -259,7 +353,7 @@ function TaskForm({ task, onSave, onCancel, tags = [], directory, user, allTasks
       : values;
     setBusy(true);
     setError('');
-    try { await onSave(changes, { selectedTags, newTags, newMembers: newMembers.filter(member => member.userId !== ownerId || !adminCreate), dependencies, ownerId, memberChanges }); } catch (err) { setError(err.message); } finally { setBusy(false); }
+    try { await onSave(changes, { selectedTags, newTags, newMembers: newMembers.filter(member => member.userId !== ownerId || !adminCreate), dependencies, successors, initialBefore, initialAfter, orderedBefore, orderedAfter, ownerId, memberChanges }); } catch (err) { setError(err.message); } finally { setBusy(false); }
   }
   return <dialog ref={dialog} className="panel task-form-dialog" aria-labelledby="task-form-title"
     onCancel={event => { event.preventDefault(); if (!busy) onCancel(); }}>
@@ -294,9 +388,11 @@ function TaskForm({ task, onSave, onCancel, tags = [], directory, user, allTasks
         <div className="row">{newTags.map(name => <span className="tag" key={name}>{name}<button type="button" className="secondary" aria-label={'Убрать новый тег ' + name} onClick={() => setNewTags(items => items.filter(item => item !== name))}>×</button></span>)}</div>
         <label>Свой тег<input value={tagName} maxLength={50} onChange={event => setTagName(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); queueTag(); } }} /></label><button type="button" className="secondary" disabled={!tagName.trim() || busy} onClick={queueTag}>Добавить тег в задачу</button>
       </fieldset>
-      <fieldset className="stack form-options"><legend>Предшествующие задачи</legend><p>Эти задачи должны быть выполнены раньше текущей.</p><label>Найти задачу<input value={dependencySearch} onChange={e => setDependencySearch(e.target.value)} /></label>
-        <div className="choice-list">{dependencyChoices.filter(item => dependencies.includes(item.id) || item.name.toLocaleLowerCase('ru').includes(dependencySearch.toLocaleLowerCase('ru'))).map(item => <label className="check-option" key={item.id}><input type="checkbox" checked={dependencies.includes(item.id)} onChange={event => setDependencies(ids => event.target.checked ? [...ids, item.id] : ids.filter(id => id !== item.id))} />{item.name}</label>)}</div>
-        {!dependencyChoices.length && <small>Других задач пока нет.</small>}
+      <fieldset className="stack form-options"><legend>Связи с другими задачами</legend>
+        <p>Выберите, что выполнить до или после этой задачи. Порядок внутри каждой группы можно указать, только если он важен.</p>
+        <DependencyGroup title="Выполнить до этой задачи" help="Все выбранные задачи должны завершиться раньше текущей." choices={dependencyChoices} selected={dependencies} otherSelected={successors} onChange={setDependencies} ordered={orderedBefore} onOrdered={setOrderedBefore}/>
+        <DependencyGroup title="Выполнить после этой задачи" help="Выбранные задачи будут зависеть от текущей." choices={dependencyChoices} selected={successors} otherSelected={dependencies} onChange={setSuccessors} ordered={orderedAfter} onOrdered={setOrderedAfter}/>
+        <small>Строгий порядок добавляет зависимости между выбранными задачами. Выключение режима не удаляет их автоматически. Изменять связи можно только у задач, на которые у вас есть права.</small>
       </fieldset>
 
       </fieldset>
@@ -856,10 +952,21 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
     }
   }
 
-  async function save(values, { selectedTags, newTags, newMembers, dependencies, memberChanges }) {
+  async function save(values, { selectedTags, newTags, newMembers, dependencies, successors, initialBefore, initialAfter, orderedBefore, orderedAfter, memberChanges }) {
     setError('');
     const { status: nextStatus, ...baseValues } = values;
     let saved = editor.task;
+    // Временный ID 0 используется только для проверки графа до создания задачи.
+    const anchor = saved?.id ?? 0;
+    const desiredEdges = relativeEdges(anchor, dependencies, successors, orderedBefore, orderedAfter);
+    const removedEdges = relativeRemovals(anchor, initialBefore, initialAfter, dependencies, successors);
+    let dependencyPlan = { additions: [], removals: [] };
+    if (desiredEdges.length || removedEdges.length) {
+      const list = await fetchTaskList('/tasks');
+      const current = saved ? await api('/tasks/' + anchor) : {id: anchor, dependencies: []};
+      dependencyPlan = planDependencyChanges([...list.tasks, current], desiredEdges, removedEdges);
+      await checkDependencyPermissions(dependencyPlan, user, saved ? null : anchor);
+    }
     if (saved) {
       if (Object.keys(baseValues).length) await api('/tasks/' + saved.id, 'PATCH', baseValues);
     } else saved = await api('/tasks', 'POST', baseValues);
@@ -874,11 +981,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
     }
     for (const id of oldTags) if (!desired.has(id)) await attempt('Удаление тега из задачи', () => api(base + '/tags/' + id, 'DELETE'));
     for (const id of desired) if (!oldTags.has(id)) await attempt('Добавление тега к задаче', () => api(base + '/tags/' + id, 'POST'));
-    const oldDeps = new Set((saved.dependencies || []).map(item => item.id));
-    const desiredDeps = new Set(dependencies);
-    const depName = id => [...allTasks, ...(saved.dependencies || [])].find(item => item.id === id)?.name || 'задача';
-    for (const id of oldDeps) if (!desiredDeps.has(id)) await attempt('Удаление связи с «' + depName(id) + '»', () => api(base + '/dependencies/' + id, 'DELETE'));
-    for (const id of desiredDeps) if (!oldDeps.has(id)) await attempt('Связь с «' + depName(id) + '»', () => api(base + '/dependencies/' + id, 'POST'));
+    await attempt('Сохранение связей', () => writeDependencyChanges(dependencyPlan, anchor, saved.id));
     for (const [id, role] of Object.entries(memberChanges || {})) {
       await attempt('Изменение доступа участника', () => role === null ? api(base + '/members/' + id, 'DELETE') : api(base + '/members/' + id, 'PATCH', { role }));
     }

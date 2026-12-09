@@ -450,3 +450,11 @@ button.read-action { color: #652143; }
 .task-link-summary > div { background:#fffafd; border:1px solid #efdfeb; border-radius:9px; padding:10px 12px; font-size:.88rem; overflow-wrap:anywhere; }
 .task-link-summary strong { display:block; color:#72596a; margin-bottom:4px; }
 .task-link-summary ul { padding-left:18px; }
+
+/* Независимые группы зависимостей и необязательная последовательность. */
+.dependency-group { border:1px solid #e7bfd4; border-radius:12px; padding:14px; background:#fffafd; min-width:0; }
+.dependency-group h3 { font-size:1rem; color:#652143; }
+.dependency-group p,.dependency-group small { color:#72596a; font-size:.9rem; }
+.dependency-order-toggle { background:#f7eaf1; border-radius:9px; padding:10px; }
+.dependency-group .check-option { flex-wrap:wrap; }
+.dependency-group .check-option small { margin-left:auto; }
