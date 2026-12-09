@@ -548,19 +548,15 @@ function TaskLinkDisclosure({ task, allTasks = [], children }) {
   </div>;
 }
 
-function TaskRanking({ tasks, allTasks, onStatusChange, statusBusy, taskRoles, isAdmin, compact = false }) {
+function TaskRanking({ tasks, allTasks }) {
   if (!tasks.length) return <p className="insight-empty">Задач пока нет.</p>;
   return <ol className="ranking-list" role="list">
     {tasks.map((task, index) => <li key={task.id}>
       <span className="ranking-position" aria-hidden="true">{index + 1}</span>
       <div className="ranking-task">
-        {compact ? <TaskLinkDisclosure task={task} allTasks={allTasks}><h2 className="task-name">{task.name}</h2></TaskLinkDisclosure> : <div className="row"><h2 className="task-name">{task.name}</h2></div>}
-        <div className="row">
-          {!compact && <TaskStatusPicker task={task} onChange={onStatusChange} disabled={statusBusy} readOnly={!isAdmin && taskRoles[task.id] === 'viewer'}/>}
-          <span className="task-role">Приоритет {task.priority}</span>
-        </div>
+        <TaskLinkDisclosure task={task} allTasks={allTasks}><h2 className="task-name">{task.name}</h2></TaskLinkDisclosure>
+        <div className="row"><span className="task-role">Приоритет {task.priority}</span></div>
         <TaskDescription taskId={task.id}/>
-        {!compact && <TaskLinkDisclosure task={task} allTasks={allTasks}/>}
       </div>
     </li>)}
   </ol>;
@@ -585,7 +581,7 @@ function TaskStatistics({ data }) {
   </>;
 }
 
-function Insights({ tab, adminUserId, allTasks, listReady, listError, onStatusChange, statusBusy, taskRoles, dataRevision }) {
+function Insights({ tab, adminUserId, allTasks, listReady, listError, dataRevision }) {
   const [algorithm, setAlgorithm] = useState('BST');
   const [count, setCount] = useState(5);
   const [countInput, setCountInput] = useState('5');
@@ -647,7 +643,7 @@ function Insights({ tab, adminUserId, allTasks, listReady, listError, onStatusCh
       : <>
         <ExecutionTime label={tab === 'plan' ? 'Расчёт порядка' : 'Подбор задач'} value={result.executionTimeMs} />
         {tab === 'plan' && <div className="row heading"><h2>{selection === null ? 'Порядок всех задач' : 'Порядок выбранных задач'}</h2><span className="task-role">В результате: {result.tasks.length}{listReady ? ' из ' + requested.length : ''}</span></div>}
-        <TaskRanking tasks={result.tasks} allTasks={allTasks} onStatusChange={onStatusChange} statusBusy={statusBusy} taskRoles={taskRoles} isAdmin={adminUserId != null} compact={tab === 'plan'}/>
+        <TaskRanking tasks={result.tasks} allTasks={allTasks}/>
         {tab === 'plan' && listReady && excluded.length > 0 && <section className="box stack"><h3>Не вошли в рекомендуемый порядок ({excluded.length})</h3><p>Сервер исключил эти задачи из расчёта. Обычно это происходит, когда незавершённая предшествующая задача не включена в выбор или недоступна.</p><ul className="record-list">{excluded.map(task => <li key={task.id} className="stack"><TaskLinkDisclosure task={task} allTasks={allTasks}><span className="record-name">{task.name}</span></TaskLinkDisclosure><TaskDescription taskId={task.id}/></li>)}</ul></section>}
       </>}
   </section>;
@@ -1123,7 +1119,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
     {error && !details && <p role="alert">{error}</p>}
     {statusFeedback && (tab !== 'tasks' || routeTaskId || !tasks.some(task => task.id === statusFeedback.id)) && <p className="status-feedback" role={statusFeedback.error ? 'alert' : 'status'}>{statusFeedback.message}</p>}
     {importNotice && <div className="row import-notice" role="status"><span>{importNotice}</span><button type="button" className="secondary" onClick={() => setImportNotice('')}>Закрыть</button></div>}
-    {routeTaskId ? (details ? <TaskDetails task={details} onClose={closeDetails} onStatusChange={changeTaskStatus} statusBusy={statusChanging !== null || busy} readOnly={user.role !== 'ADMIN' && !['owner','editor'].includes(details.members.find(member => member.userId === user.id)?.role)}/> : <section className="panel stack"><p role={error ? 'alert' : 'status'}>{error || 'Загружаю задачу…'}</p><button className="secondary" onClick={closeDetails}>К списку задач</button></section>) : tab === 'tags' ? <TagManager onChanged={async () => { setTags(await api('/tags')); await load(); }} /> : tab !== 'tasks' ? <Insights key={tab} tab={tab} adminUserId={adminUserId} allTasks={allTasks} listReady={listReady} listError={!listReady ? error : null} onStatusChange={changeTaskStatus} statusBusy={statusChanging !== null || busy} taskRoles={taskRoles} dataRevision={insightsRevision}/> : <>
+    {routeTaskId ? (details ? <TaskDetails task={details} onClose={closeDetails} onStatusChange={changeTaskStatus} statusBusy={statusChanging !== null || busy} readOnly={user.role !== 'ADMIN' && !['owner','editor'].includes(details.members.find(member => member.userId === user.id)?.role)}/> : <section className="panel stack"><p role={error ? 'alert' : 'status'}>{error || 'Загружаю задачу…'}</p><button className="secondary" onClick={closeDetails}>К списку задач</button></section>) : tab === 'tags' ? <TagManager onChanged={async () => { setTags(await api('/tags')); await load(); }} /> : tab !== 'tasks' ? <Insights key={tab} tab={tab} adminUserId={adminUserId} allTasks={allTasks} listReady={listReady} listError={!listReady ? error : null} dataRevision={insightsRevision}/> : <>
       {!listReady ? (error ? <button className="secondary" onClick={() => load().catch(err => setError(err.message))}>Повторить загрузку</button> : <p role="status">Загружаю задачи…</p>) : !allTasks.length ? <section className="panel empty-tasks">
         <svg className="empty-icon" viewBox="0 0 80 80" aria-hidden="true"><rect x="16" y="12" width="48" height="60" rx="8" fill="none" stroke="currentColor" strokeWidth="3"/><rect x="29" y="7" width="22" height="12" rx="4" fill="currentColor"/><path d="M25 33h6m6 0h18M25 45h6m6 0h18M25 57h6m6 0h18" stroke="currentColor" strokeWidth="3" strokeLinecap="round"/><circle cx="63" cy="62" r="12" fill="currentColor"/><path d="M57 62h12m-6-6v12" stroke="white" strokeWidth="2"/></svg>
         <h1>У вас пока нет задач</h1><p>Создайте свою первую задачу или загрузите существующие задачи из файла, чтобы начать работу.</p>
