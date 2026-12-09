@@ -618,7 +618,7 @@ function Insights({ tab, adminUserId, allTasks, listReady, listError, onStatusCh
     <h1>{tab === 'plan' ? 'Рекомендуемый порядок' : tab === 'top' ? 'Высший приоритет' : 'Статистика'}</h1>
     {tab === 'plan' && <section className="recommendation-controls stack" aria-labelledby="recommendation-heading">
       <h2 id="recommendation-heading">Какие задачи включить?</h2>
-      <p>Получите порядок всех незавершённых задач или выберите нужные. Сервер учитывает зависимости, приоритеты и сроки.</p>
+      <p>Получите порядок всех незавершённых задач или выберите нужные.</p>
       <div className="row plan-modes" role="group" aria-label="Режим рекомендаций">
         <button type="button" aria-pressed={mode === 'all'} className={mode === 'all' ? '' : 'secondary'} onClick={() => {setMode('all');setSelection(null);setRevision(n => n+1);}}>Все задачи</button>
         <button type="button" aria-pressed={mode === 'selected'} className={mode === 'selected' ? '' : 'secondary'} onClick={() => setMode('selected')}>Выбрать задачи</button>
