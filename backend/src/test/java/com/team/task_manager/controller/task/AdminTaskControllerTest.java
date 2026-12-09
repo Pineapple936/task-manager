@@ -387,6 +387,121 @@ class AdminTaskControllerTest {
                 .andExpect(jsonPath("$.result").isEmpty());
     }
 
+    // Проверяет поиск подстроки во всех задачах и среди задач участника с любой
+    // ролью
+    @ParameterizedTest
+    @EnumSource(
+            value = TaskMemberRole.class,
+            names = {"editor", "viewer"}
+    )
+    void searchesAdminTasksByNameAndParticipant(
+            TaskMemberRole role
+    ) throws Exception {
+        TaskDto own = createTask(owner, "Подготовить отчёт", 5, null);
+        TaskDto shared = createTask(otherOwner, "ОТЧЁТ по практике", 7, null);
+        TaskDto foreign = createTask(otherOwner, "Проверить отчёт", 9, null);
+        createTask(owner, "Другая задача", 10, null);
+        members.add(shared.id(), owner.id(), role);
+
+        mvc.perform(
+                get("/admin/tasks").session(adminSession)
+                        .param("query", "отчёт")
+        )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.length()").value(3))
+                .andExpect(
+                        jsonPath(
+                                "$.result[*].id", hasItems(
+                                        own.id()
+                                                .intValue(),
+                                        shared.id()
+                                                .intValue(),
+                                        foreign.id()
+                                                .intValue()
+                                )
+                        )
+                )
+                .andExpect(jsonPath("$.executionTimeMs").isNumber());
+        mvc.perform(
+                get("/admin/tasks").session(adminSession)
+                        .param("query", "отчёт")
+                        .param(
+                                "userId", owner.id()
+                                        .toString()
+                        )
+        )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.length()").value(2))
+                .andExpect(
+                        jsonPath(
+                                "$.result[*].id", hasItems(
+                                        own.id()
+                                                .intValue(),
+                                        shared.id()
+                                                .intValue()
+                                )
+                        )
+                );
+        mvc.perform(
+                get("/admin/tasks").session(adminSession)
+                        .param("query", "не найдено")
+        )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result").isEmpty());
+        mvc.perform(
+                get("/admin/tasks").session(adminSession)
+                        .param("query", "отчёт")
+                        .param("userId", "999999999")
+        )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result").isEmpty());
+    }
+
+    // Проверяет совместную работу поиска, фильтров и выбранного алгоритма
+    // сортировки
+    @ParameterizedTest
+    @ValueSource(strings = {"MERGE", "QUICK", "INSERTION"})
+    void searchesFiltersAndSortsAdminTasks(
+            String algorithm
+    ) throws Exception {
+        TaskDto first = createTask(owner, "Отчёт первый", 5, "2026-12-10T12:00:00Z");
+        TaskDto second = createTask(owner, "Второй ОТЧЁТ", 9, "2026-12-11T12:00:00Z");
+        createTask(owner, "Отчёт без срока", 10, null);
+        createTask(owner, "Другой документ", 10, "2026-12-10T12:00:00Z");
+
+        mvc.perform(
+                get("/admin/tasks").session(adminSession)
+                        .param("query", "отчёт")
+                        .param("status", "planned")
+                        .param("deadlineFrom", "2026-12-10T12:00:00Z")
+                        .param("deadlineTo", "2026-12-11T12:00:00Z")
+                        .param("sortBy", "PRIORITY")
+                        .param("direction", "DESC")
+                        .param("algorithm", algorithm)
+        )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.length()").value(2))
+                .andExpect(jsonPath("$.result[0].id").value(second.id()))
+                .andExpect(jsonPath("$.result[1].id").value(first.id()));
+    }
+
+    // Проверяет отсутствие поиска при пустом или пробельном необязательном query
+    @ParameterizedTest
+    @ValueSource(strings = {"", "   "})
+    void ignoresBlankAdminSearch(
+            String query
+    ) throws Exception {
+        TaskDto task = createTask(owner, "Любая задача", 5, null);
+
+        mvc.perform(
+                get("/admin/tasks").session(adminSession)
+                        .param("query", query)
+        )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.length()").value(1))
+                .andExpect(jsonPath("$.result[0].id").value(task.id()));
+    }
+
     // Проверяет Top N по всем задачам и по участнику, включая самого администратора
     @ParameterizedTest
     @ValueSource(strings = {"BST", "QUICK", "MERGE", "INSERTION"})

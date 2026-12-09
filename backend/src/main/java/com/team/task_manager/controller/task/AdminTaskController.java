@@ -48,6 +48,8 @@ public class AdminTaskController {
                     message = "Идентификатор пользователя должен быть положительным"
             )
             Long userId,
+            @RequestParam(required = false)
+            String query,
             @Valid
             @ModelAttribute
             TaskListRequest request,
@@ -58,8 +60,8 @@ public class AdminTaskController {
     ) {
         return taskMapper.toListResponse(
                 taskService.findAll(
-                        user.id(), userId, taskMapper.toFilterCriteria(request), request.sortBy(),
-                        request.direction(), algorithm
+                        user.id(), userId, taskMapper.toFilterCriteria(request, query),
+                        request.sortBy(), request.direction(), algorithm
                 )
         );
     }

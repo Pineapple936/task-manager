@@ -26,12 +26,20 @@ public class TaskMapper {
     public TaskFilterCriteria toFilterCriteria(
             TaskListRequest request
     ) {
+        return toFilterCriteria(request, null);
+    }
+
+    public TaskFilterCriteria toFilterCriteria(
+            TaskListRequest request,
+            String query
+    ) {
         return new TaskFilterCriteria(
                 toDatabaseStatus(request.status()),
                 request.priority(),
                 request.deadlineFrom(),
                 request.deadlineTo(),
-                request.tagIds()
+                request.tagIds(),
+                query
         );
     }
 

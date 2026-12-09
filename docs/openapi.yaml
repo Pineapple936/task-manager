@@ -233,14 +233,25 @@ paths:
         userId выбирает задачи, в которых пользователь участвует с любой ролью: owner, editor или viewer.
         Для выбора своих задач администратор передаёт собственный userId.
         Для отсутствующего пользователя возвращается пустой список.
+        Необязательный query ищет единую подстроку названия через КМП без учёта регистра.
+        Отсутствующий, пустой или пробельный query не ограничивает список.
+        Поиск совмещается с остальными фильтрами и выбранной сортировкой.
         Остальные фильтры, поля сортировки и формат ответа совпадают с GET /tasks.
         Алгоритм выбирается параметром algorithm: MERGE, QUICK или INSERTION, по умолчанию MERGE.
         Без sortBy сортировка алгоритмом не выполняется.
-        executionTimeMs включает фильтрацию в памяти и запрошенную сортировку.
+        executionTimeMs включает фильтрацию в памяти, построение КМП и поиск при непустом query,
+        а также запрошенную сортировку.
         SQL-выборка, в том числе фильтр по участнику, и сборка ответа в замер не входят.
       operationId: getAdminTasks
       parameters:
         - $ref: '#/components/parameters/UserIdFilter'
+        - name: query
+          in: query
+          required: false
+          description: Подстрока названия без учёта регистра; пустое или пробельное значение не ограничивает список
+          schema:
+            type: string
+          example: отчёт
         - $ref: '#/components/parameters/StatusFilter'
         - $ref: '#/components/parameters/PriorityFilter'
         - $ref: '#/components/parameters/DeadlineFromFilter'
@@ -940,6 +951,7 @@ paths:
         Совпадение с названием общего тега или тега другого пользователя разрешено.
         Тег не виден другим пользователям, пока не назначен доступной им совместной задаче.
         Администратору тег доступен в полном каталоге GET /admin/tags.
+        Ответ содержит id, name и ownerUserId текущего пользователя, без логина владельца.
       operationId: createTag
       requestBody:
         required: true
@@ -973,7 +985,10 @@ paths:
         Каждый тег возвращается один раз, даже если он прикреплён к нескольким доступным задачам.
         Чужой тег исчезает из видимых, если больше не прикреплён ни к одной доступной задаче.
         Эти правила действуют и для администратора; полный каталог доступен через GET /admin/tags.
-        Возвращает только id и name. Одноимённые теги различаются по id.
+        Возвращает id, name и ownerUserId без логина владельца. Одноимённые теги различаются по id.
+        ownerUserId равен null для общего тега. Переименовывать и удалять сам тег можно,
+        только если ownerUserId совпадает с ID текущего пользователя, включая администратора.
+        Снятие тега с задачи регулируется правами на задачу, а не владением тегом.
       operationId: getTags
       parameters:
         - name: scope
@@ -1301,7 +1316,7 @@ components:
     Tag:
       type: object
       additionalProperties: false
-      required: [id, name]
+      required: [id, name, ownerUserId]
       properties:
         id:
           type: integer
@@ -1311,6 +1326,12 @@ components:
           type: string
           maxLength: 50
           example: Работа
+        ownerUserId:
+          type: integer
+          format: int64
+          nullable: true
+          description: ID владельца личного тега; null для общего. Изменять и удалять сам тег может только его владелец
+          example: 2
     TagWithOwner:
       type: object
       additionalProperties: false
