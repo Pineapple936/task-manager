@@ -1,35 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import './App.css';
-import { serverSortFields, sortClientTasks } from './taskOrder';
 
-const statuses = { planned: 'Запланирована', started: 'В работе', completed: 'Выполнена' };
-const algorithms = { BST: 'Дерево поиска (BST)', QUICK: 'Быстрая сортировка', MERGE: 'Слиянием', INSERTION: 'Вставками' };
-const roleLabels = { owner: 'Владелец', editor: 'Редактор', viewer: 'Читатель' };
-const invalidCredentialsMessage = 'Неверный логин или пароль';
-const workspacePaths = {
-  tasks: '/app/tasks',
-  plan: '/app/recommended',
-  top: '/app/top-priority',
-  stats: '/app/statistics',
-  tags: '/app/tags',
-};
-
-function resolvePage(path, signedIn) {
-  if (signedIn) {
-    return Object.values(workspacePaths).includes(path) || /^\/app\/tasks\/[1-9]\d*$/.test(path) ? path : workspacePaths.tasks;
-  }
-  return path === '/register' ? path : '/login';
-}
-const milliseconds = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 6 });
-
-function deadlineBoundary(day, endOfDay) {
-  return new Date(day + (endOfDay ? 'T23:59:59.999' : 'T00:00:00')).toISOString();
-}
-
-function BrandLogo() {
-  return <img className="taskflow-logo" src={process.env.PUBLIC_URL + '/taskflow-logo.webp'} alt="" width="44" height="44" />;
-}
-
+// Серверные запросы, маршруты и вспомогательные функции задач.
 // Запросы идут через локальный прокси. Cookie позволяет серверу узнать пользователя.
 async function api(path, method = 'GET', data, signal) {
   const isFile = data instanceof FormData;
@@ -67,6 +39,104 @@ async function fetchTaskList(path, signal) {
     throw new Error('Сервер вернул список задач в неожиданном формате.');
   }
   return { tasks: response.result, executionTimeMs: response.executionTimeMs };
+}
+
+const workspacePaths = {
+  tasks: '/app/tasks',
+  plan: '/app/recommended',
+  top: '/app/top-priority',
+  stats: '/app/statistics',
+  tags: '/app/tags',
+};
+
+function resolvePage(path, signedIn) {
+  if (signedIn) {
+    return Object.values(workspacePaths).includes(path) || /^\/app\/tasks\/[1-9]\d*$/.test(path) ? path : workspacePaths.tasks;
+  }
+  return path === '/register' ? path : '/login';
+}
+
+function localDateTime(value) {
+  if (!value) return '';
+  const date = new Date(value);
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+
+function deadlineBoundary(day, endOfDay) {
+  return new Date(day + (endOfDay ? 'T23:59:59.999' : 'T00:00:00')).toISOString();
+}
+
+function taskListPath(params, adminUserId, algorithm) {
+  if (algorithm && adminUserId != null) {
+    const adminParams = new URLSearchParams(params);
+    adminParams.set('userId', adminUserId);
+    adminParams.set('algorithm', algorithm);
+    return '/admin/tasks?' + adminParams;
+  }
+  return '/tasks?' + params;
+}
+
+function topPriorityPath(n, adminUserId, algorithm) {
+  const params = new URLSearchParams({ n });
+  if (adminUserId != null) {
+    params.set('userId', adminUserId);
+    params.set('algorithm', algorithm);
+    return '/admin/tasks/top-priority?' + params;
+  }
+  return '/tasks/top-priority?' + params;
+}
+
+function recommendedPath(ids = null) {
+  if (ids === null) return '/tasks/recommended';
+  const unique = [...new Set(ids)];
+  if (!unique.length || unique.some(id => !Number.isSafeInteger(id) || id < 1)) throw new Error('Выберите хотя бы одну доступную задачу.');
+  return '/tasks/recommended?' + new URLSearchParams({taskIds: unique.join(',')});
+}
+
+function planChain(selected, tasks) {
+  if (selected.length < 2 || new Set(selected).size !== selected.length) throw new Error('Выберите не менее двух разных задач.');
+  const graph = new Map(tasks.map(task => [task.id, new Set((task.dependencies || []).map(dep => dep.id))]));
+  if (selected.some(id => !graph.has(id))) throw new Error('Одна из выбранных задач больше недоступна.');
+  function reaches(from, target) {
+    const seen = new Set(); const pending = [from];
+    while (pending.length) { const id = pending.pop(); if (id === target) return true; if (seen.has(id)) continue; seen.add(id); pending.push(...(graph.get(id) || [])); }
+    return false;
+  }
+  const edges = [];
+  for (let index = 1; index < selected.length; index += 1) {
+    const taskId = selected[index], dependencyId = selected[index - 1];
+    if (graph.get(taskId).has(dependencyId)) continue;
+    if (reaches(dependencyId, taskId)) throw new Error('Выбранный порядок образует цикл зависимостей. Измените последовательность.');
+    graph.get(taskId).add(dependencyId); edges.push({taskId,dependencyId});
+  }
+  return edges;
+}
+
+// Only PRIORITY, DEADLINE and NAME are supported by the server's TaskSortField enum.
+const serverSortFields = new Set(['PRIORITY', 'DEADLINE', 'NAME']);
+const collator = new Intl.Collator('ru', { numeric: true, sensitivity: 'base' });
+function sortClientTasks(tasks, field, direction) {
+  if (!['CREATED_AT', 'TAGS'].includes(field)) return tasks;
+  const value = task => field === 'CREATED_AT' ? (task.createdAt ? Date.parse(task.createdAt) : null) : (task.tags?.length ? task.tags.map(tag => tag.name).sort(collator.compare).join(', ') : null);
+  return [...tasks].sort((a,b) => {
+    const av = value(a), bv = value(b);
+    if (av == null || Number.isNaN(av)) return bv == null || Number.isNaN(bv) ? 0 : 1;
+    if (bv == null || Number.isNaN(bv)) return -1;
+    const diff = field === 'CREATED_AT' ? av - bv : collator.compare(av,bv);
+    return direction === 'DESC' ? -diff : diff;
+  });
+}
+
+// Компоненты интерфейса.
+
+const statuses = { planned: 'Запланирована', started: 'В работе', completed: 'Выполнена' };
+const algorithms = { BST: 'Дерево поиска (BST)', QUICK: 'Быстрая сортировка', MERGE: 'Слиянием', INSERTION: 'Вставками' };
+const roleLabels = { owner: 'Владелец', editor: 'Редактор', viewer: 'Читатель' };
+const invalidCredentialsMessage = 'Неверный логин или пароль';
+const milliseconds = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 6 });
+
+function BrandLogo() {
+  return <img className="taskflow-logo" src={process.env.PUBLIC_URL + '/taskflow-logo.webp'} alt="" width="44" height="44" />;
 }
 
 function ExecutionTime({ label, value }) {
@@ -130,17 +200,13 @@ function Auth({ onLogin, register, onSwitch }) {
   </form></main>;
 }
 
-function localDateTime(value) {
-  if (!value) return '';
-  const date = new Date(value);
-  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-}
-
 function TaskForm({ task, onSave, onCancel, tags = [], directory, user, allTasks = [], adminCreate = false }) {
   const dialog = useRef(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
+  const canManageMembers = !task || user.role === 'ADMIN' || (task.members || []).some(member => member.userId === user.id && member.role === 'owner');
+  const memberDirectory = directory === null ? null : [...new Map([...(directory || []), ...(task?.members || []).map(member => ({id: member.userId, username: member.username}))].map(item => [item.id, item])).values()];
   const [newMembers, setNewMembers] = useState([]);
   const [memberChanges, setMemberChanges] = useState({});
   const [ownerId, setOwnerId] = useState(user.id);
@@ -200,6 +266,21 @@ function TaskForm({ task, onSave, onCancel, tags = [], directory, user, allTasks
         <label>Срок выполнения {(!task || task.deadline) && '*'}<input name="deadline" type="datetime-local" defaultValue={localDateTime(task?.deadline)} required={!task || Boolean(task.deadline)} /></label>
         <label>Статус<select name="status" defaultValue={task?.status || 'planned'}>{Object.entries(statuses).map(([key,title]) => <option key={key} value={key}>{title}</option>)}</select></label>
       </div>
+      <fieldset className="stack form-options collaboration-options"><legend>Совместное выполнение</legend>
+        <p>Добавьте участников, которые смогут работать над задачей или просматривать её.</p>
+        {canManageMembers ? <>
+        {(task?.members || []).map(member => {
+          const role = Object.prototype.hasOwnProperty.call(memberChanges, member.userId) ? memberChanges[member.userId] : member.role;
+          return <div className="member-edit-row" key={member.userId}><strong>{member.username}</strong>
+            {member.role === 'owner' ? <span className="task-role">Владелец</span> : role === null ? <><small>Доступ будет удалён</small><button type="button" className="secondary" onClick={() => setMemberChanges(changes => {const next = {...changes}; delete next[member.userId]; return next;})}>Восстановить</button></> : <><select aria-label={'Роль ' + member.username} value={role} onChange={event => {const value=event.target.value;setMemberChanges(changes => {const next={...changes};if(value===member.role)delete next[member.userId];else next[member.userId]=value;return next;});}}><option value="editor">Редактор</option><option value="viewer">Читатель</option></select><button type="button" className="secondary" onClick={() => setMemberChanges(changes => ({...changes,[member.userId]:null}))}>Убрать доступ</button></>}
+          </div>;
+        })}
+        {newMembers.map(member => <div className="row" key={member.userId}><span className="record-name">{member.username || 'Участник по ID'} · {roleLabels[member.role]}</span><button type="button" className="secondary" onClick={() => setNewMembers(items => items.filter(item => item.userId !== member.userId))}>Убрать</button></div>)}
+        <h3>Добавить участника</h3>
+        <MemberPicker users={memberDirectory} allowManualId={user.role !== 'ADMIN'} selectedIds={[...(!task ? [adminCreate ? ownerId : user.id] : []), ...(task?.members || []).map(member => member.userId), ...newMembers.map(member => member.userId)]} busy={busy} onAdd={member => setNewMembers(items => [...items, member])} />
+        </> : <><p>Управлять участниками может только владелец задачи (или администратор).</p>
+          {(task?.members || []).map(member => <div className="row" key={member.userId}><span className="record-name">{member.username}</span><span className="task-role">{roleLabels[member.role]}</span></div>)}</>}
+      </fieldset>
       <fieldset className="stack form-options"><legend>Теги</legend>
         {tagChoices.length > 0 && <div className="choice-list">{tagChoices.map(tag => <label className="check-option" key={tag.id}><input type="checkbox" checked={selectedTags.includes(tag.id)} onChange={event => setSelectedTags(ids => event.target.checked ? [...ids, tag.id] : ids.filter(id => id !== tag.id))} />{tag.name}</label>)}</div>}
         <div className="row">{newTags.map(name => <span className="tag" key={name}>{name}<button type="button" className="secondary" aria-label={'Убрать новый тег ' + name} onClick={() => setNewTags(items => items.filter(item => item !== name))}>×</button></span>)}</div>
@@ -209,16 +290,7 @@ function TaskForm({ task, onSave, onCancel, tags = [], directory, user, allTasks
         <div className="choice-list">{dependencyChoices.filter(item => dependencies.includes(item.id) || item.name.toLocaleLowerCase('ru').includes(dependencySearch.toLocaleLowerCase('ru'))).map(item => <label className="check-option" key={item.id}><input type="checkbox" checked={dependencies.includes(item.id)} onChange={event => setDependencies(ids => event.target.checked ? [...ids, item.id] : ids.filter(id => id !== item.id))} />{item.name}</label>)}</div>
         {!dependencyChoices.length && <small>Других задач пока нет.</small>}
       </fieldset>
-      {(!task || user.role === 'ADMIN' || task.members.some(member => member.userId === user.id && member.role === 'owner')) && <fieldset className="stack form-options"><legend>Участники</legend>
-        {(task?.members || []).map(member => {
-          const role = Object.prototype.hasOwnProperty.call(memberChanges, member.userId) ? memberChanges[member.userId] : member.role;
-          return <div className="member-edit-row" key={member.userId}><strong>{member.username}</strong>
-            {member.role === 'owner' ? <span className="task-role">Владелец</span> : role === null ? <><small>Доступ будет удалён</small><button type="button" className="secondary" onClick={() => setMemberChanges(changes => {const next = {...changes}; delete next[member.userId]; return next;})}>Восстановить</button></> : <><select aria-label={'Роль ' + member.username} value={role} onChange={event => {const value=event.target.value;setMemberChanges(changes => {const next={...changes};if(value===member.role)delete next[member.userId];else next[member.userId]=value;return next;});}}><option value="editor">Редактор</option><option value="viewer">Читатель</option></select><button type="button" className="secondary" onClick={() => setMemberChanges(changes => ({...changes,[member.userId]:null}))}>Убрать доступ</button></>}
-          </div>;
-        })}
-        {newMembers.map(member => <div className="row" key={member.userId}><span className="record-name">{member.username || 'Участник по ID'} · {roleLabels[member.role]}</span><button type="button" className="secondary" onClick={() => setNewMembers(items => items.filter(item => item.userId !== member.userId))}>Убрать</button></div>)}
-        <MemberPicker users={directory} allowManualId={user.role !== 'ADMIN'} selectedIds={[...(!task ? [adminCreate ? ownerId : user.id] : []), ...(task?.members || []).map(member => member.userId), ...newMembers.map(member => member.userId)]} busy={busy} onAdd={member => setNewMembers(items => [...items, member])} />
-      </fieldset>}
+
       </fieldset>
       {error && <p role="alert">{error}</p>}
       <div className="row">
@@ -342,33 +414,6 @@ function TaskStatistics({ data }) {
   </>;
 }
 
-function taskListPath(params, adminUserId, algorithm) {
-  if (algorithm && adminUserId != null) {
-    const adminParams = new URLSearchParams(params);
-    adminParams.set('userId', adminUserId);
-    adminParams.set('algorithm', algorithm);
-    return '/admin/tasks?' + adminParams;
-  }
-  return '/tasks?' + params;
-}
-
-function topPriorityPath(n, adminUserId, algorithm) {
-  const params = new URLSearchParams({ n });
-  if (adminUserId != null) {
-    params.set('userId', adminUserId);
-    params.set('algorithm', algorithm);
-    return '/admin/tasks/top-priority?' + params;
-  }
-  return '/tasks/top-priority?' + params;
-}
-
-function recommendedPath(ids = null) {
-  if (ids === null) return '/tasks/recommended';
-  const unique = [...new Set(ids)];
-  if (!unique.length || unique.some(id => !Number.isSafeInteger(id) || id < 1)) throw new Error('Выберите хотя бы одну доступную задачу.');
-  return '/tasks/recommended?' + new URLSearchParams({taskIds: unique.join(',')});
-}
-
 function Insights({ tab, adminUserId, allTasks, listReady, listError }) {
   const [algorithm, setAlgorithm] = useState('BST');
   const [count, setCount] = useState(5);
@@ -435,25 +480,6 @@ function Insights({ tab, adminUserId, allTasks, listReady, listError }) {
         {tab === 'plan' && listReady && excluded.length > 0 && <section className="box stack"><h3>Не вошли в рекомендуемый порядок ({excluded.length})</h3><p>Сервер исключил эти задачи из расчёта. Обычно это происходит, когда незавершённая предшествующая задача не включена в выбор или недоступна.</p><ul className="record-list">{excluded.map(task => <li key={task.id} className="row"><span className="record-name">{task.name}</span><BlockedIndicator task={task}/><TaskDescription taskId={task.id}/></li>)}</ul></section>}
       </>}
   </section>;
-}
-
-function planChain(selected, tasks) {
-  if (selected.length < 2 || new Set(selected).size !== selected.length) throw new Error('Выберите не менее двух разных задач.');
-  const graph = new Map(tasks.map(task => [task.id, new Set((task.dependencies || []).map(dep => dep.id))]));
-  if (selected.some(id => !graph.has(id))) throw new Error('Одна из выбранных задач больше недоступна.');
-  function reaches(from, target) {
-    const seen = new Set(); const pending = [from];
-    while (pending.length) { const id = pending.pop(); if (id === target) return true; if (seen.has(id)) continue; seen.add(id); pending.push(...(graph.get(id) || [])); }
-    return false;
-  }
-  const edges = [];
-  for (let index = 1; index < selected.length; index += 1) {
-    const taskId = selected[index], dependencyId = selected[index - 1];
-    if (graph.get(taskId).has(dependencyId)) continue;
-    if (reaches(dependencyId, taskId)) throw new Error('Выбранный порядок образует цикл зависимостей. Измените последовательность.');
-    graph.get(taskId).add(dependencyId); edges.push({taskId,dependencyId});
-  }
-  return edges;
 }
 
 function LinkDialog({ task, allTasks, onClose, onLinked, user }) {
@@ -573,6 +599,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
   const [tagFilter, setTagFilter] = useState('');
   const visibleTags = [...new Map(allTasks.flatMap(task => task.tags || []).map(tag => [tag.id, tag])).values()].sort((a,b) => a.name.localeCompare(b.name, 'ru'));
   const [directory, setDirectory] = useState(null);
+  const [knownMembers, setKnownMembers] = useState([]);
   useEffect(() => { if (user.role !== 'ADMIN') return; let active = true; api('/admin/users').then(items => { if (active) setDirectory(items); }).catch(err => { if (active) setError(err.message); }); return () => {active = false;}; }, [user.role]);
   const [details, setDetails] = useState(null);
   const detailRequest = useRef(0);
@@ -677,7 +704,10 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
         try {
           const members = await api('/tasks/' + id + '/members');
           const role = members.find(member => member.userId === user.id)?.role;
-          if (active) setTaskRoles(current => ({ ...current, [id]: role }));
+          if (active) {
+            setTaskRoles(current => ({ ...current, [id]: role }));
+            setKnownMembers(current => [...new Map([...current, ...members.map(member => ({id: member.userId, username: member.username}))].map(item => [item.id, item])).values()]);
+          }
         } catch {
           // При нажатии на действие можно повторить проверку и показать ошибку.
         }
@@ -687,7 +717,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
       readRoles();
     }
     return () => { active = false; };
-  }, [visibleTaskIds, user.id]);
+  }, [visibleTaskIds, user.id, descriptionRevision]);
 
   async function refreshImported() {
     setBusy(true); setImportNotice('Задачи успешно загружены.');
@@ -882,7 +912,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
           <ExecutionTime label="Поиск по дереву" value={timings.search} />
         </div>}
       </section>}
-      {editor && <TaskForm key={editor.task?.id || 'new'} task={editor.task} tags={tags} directory={directory} user={user} allTasks={allTasks} onSave={save} onCancel={() => setEditor(null)} />}
+      {editor && <TaskForm key={editor.task?.id || 'new'} task={editor.task} tags={tags} directory={user.role === 'ADMIN' ? directory : knownMembers} user={user} allTasks={allTasks} onSave={save} onCancel={() => setEditor(null)} />}
       {listReady && !listLoading && allTasks.length > 0 && !tasks.length && <p className="panel">По выбранным условиям задачи не найдены.</p>}
       <div className="task-results stack" aria-busy={listLoading}>
       {tasks.map(task => {
