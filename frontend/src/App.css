@@ -496,3 +496,7 @@ button.task-links-toggle svg { width:18px; height:18px; }
 button.task-links-toggle.is-blocked { background:#fff0c7; color:#754700; border-color:#c49735; font-weight:800; }
 button.task-links-toggle[aria-expanded="true"] { box-shadow:0 0 0 2px #d5a5c1; }
 .task-links-disclosure { gap:8px; }
+
+.ranking-task .task-link-heading { align-items:center; }
+.ranking-task .task-link-heading-content { overflow-wrap:anywhere; }
+.ranking-task .task-links-disclosure { min-width:0; }

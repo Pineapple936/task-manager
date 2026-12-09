@@ -548,19 +548,19 @@ function TaskLinkDisclosure({ task, allTasks = [], children }) {
   </div>;
 }
 
-function TaskRanking({ tasks, allTasks, onStatusChange, statusBusy, taskRoles, isAdmin }) {
+function TaskRanking({ tasks, allTasks, onStatusChange, statusBusy, taskRoles, isAdmin, compact = false }) {
   if (!tasks.length) return <p className="insight-empty">Задач пока нет.</p>;
   return <ol className="ranking-list" role="list">
     {tasks.map((task, index) => <li key={task.id}>
       <span className="ranking-position" aria-hidden="true">{index + 1}</span>
       <div className="ranking-task">
-        <div className="row"><h2 className="task-name">{task.name}</h2></div>
+        {compact ? <TaskLinkDisclosure task={task} allTasks={allTasks}><h2 className="task-name">{task.name}</h2></TaskLinkDisclosure> : <div className="row"><h2 className="task-name">{task.name}</h2></div>}
         <div className="row">
-          <TaskStatusPicker task={task} onChange={onStatusChange} disabled={statusBusy} readOnly={!isAdmin && taskRoles[task.id] === 'viewer'}/>
+          {!compact && <TaskStatusPicker task={task} onChange={onStatusChange} disabled={statusBusy} readOnly={!isAdmin && taskRoles[task.id] === 'viewer'}/>}
           <span className="task-role">Приоритет {task.priority}</span>
         </div>
         <TaskDescription taskId={task.id}/>
-        <TaskLinkDisclosure task={task} allTasks={allTasks}/>
+        {!compact && <TaskLinkDisclosure task={task} allTasks={allTasks}/>}
       </div>
     </li>)}
   </ol>;
@@ -647,8 +647,8 @@ function Insights({ tab, adminUserId, allTasks, listReady, listError, onStatusCh
       : <>
         <ExecutionTime label={tab === 'plan' ? 'Расчёт порядка' : 'Подбор задач'} value={result.executionTimeMs} />
         {tab === 'plan' && <div className="row heading"><h2>{selection === null ? 'Порядок всех задач' : 'Порядок выбранных задач'}</h2><span className="task-role">В результате: {result.tasks.length}{listReady ? ' из ' + requested.length : ''}</span></div>}
-        <TaskRanking tasks={result.tasks} allTasks={allTasks} onStatusChange={onStatusChange} statusBusy={statusBusy} taskRoles={taskRoles} isAdmin={adminUserId != null}/>
-        {tab === 'plan' && listReady && excluded.length > 0 && <section className="box stack"><h3>Не вошли в рекомендуемый порядок ({excluded.length})</h3><p>Сервер исключил эти задачи из расчёта. Обычно это происходит, когда незавершённая предшествующая задача не включена в выбор или недоступна.</p><ul className="record-list">{excluded.map(task => <li key={task.id} className="row"><span className="record-name">{task.name}</span><TaskDescription taskId={task.id}/><TaskLinkDisclosure task={task} allTasks={allTasks}/></li>)}</ul></section>}
+        <TaskRanking tasks={result.tasks} allTasks={allTasks} onStatusChange={onStatusChange} statusBusy={statusBusy} taskRoles={taskRoles} isAdmin={adminUserId != null} compact={tab === 'plan'}/>
+        {tab === 'plan' && listReady && excluded.length > 0 && <section className="box stack"><h3>Не вошли в рекомендуемый порядок ({excluded.length})</h3><p>Сервер исключил эти задачи из расчёта. Обычно это происходит, когда незавершённая предшествующая задача не включена в выбор или недоступна.</p><ul className="record-list">{excluded.map(task => <li key={task.id} className="stack"><TaskLinkDisclosure task={task} allTasks={allTasks}><span className="record-name">{task.name}</span></TaskLinkDisclosure><TaskDescription taskId={task.id}/></li>)}</ul></section>}
       </>}
   </section>;
 }
