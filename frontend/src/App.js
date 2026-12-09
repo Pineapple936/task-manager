@@ -478,12 +478,12 @@ function TaskForm({ task, onSave, onCancel, tags = [], directory, user, allTasks
       <fieldset className="stack form-options"><legend>Теги</legend>
         {tags.length > 0 && <div className="stack" role="group" aria-label="Доступные для назначения теги">
           {attachedOnlyTags.length > 0 && <strong>Доступные для назначения</strong>}
-          <div className="choice-list">{tags.map(tag => <label className="check-option" key={tag.id}><input type="checkbox" checked={selectedTags.includes(tag.id)} onChange={event => toggleTag(tag.id, event.target.checked)} /><span className="tag-choice-name">{tag.name}</span><SystemTagLabel tag={tag}/></label>)}</div>
+          <div className="choice-list tag-choice-list" tabIndex={0} role="group" aria-label="Список доступных тегов">{tags.map(tag => <label className="check-option" key={tag.id}><input type="checkbox" checked={selectedTags.includes(tag.id)} onChange={event => toggleTag(tag.id, event.target.checked)} /><span className="tag-choice-name">{tag.name}</span><SystemTagLabel tag={tag}/></label>)}</div>
         </div>}
         {attachedOnlyTags.length > 0 && <div className="stack" role="group" aria-label="Уже назначенные теги вне доступного списка">
           <strong>Уже назначенные теги</strong>
           <small>Эти теги отсутствуют в списке доступных для назначения. Их можно оставить или убрать из задачи. После сохранения повторное назначение может быть недоступно.</small>
-          <div className="choice-list">{attachedOnlyTags.map(tag => <label className="check-option" key={tag.id}><input type="checkbox" checked={selectedTags.includes(tag.id)} onChange={event => toggleTag(tag.id, event.target.checked)} />{tag.name}</label>)}</div>
+          <div className="choice-list tag-choice-list" tabIndex={0} role="group" aria-label="Список уже назначенных тегов">{attachedOnlyTags.map(tag => <label className="check-option" key={tag.id}><input type="checkbox" checked={selectedTags.includes(tag.id)} onChange={event => toggleTag(tag.id, event.target.checked)} /><span className="tag-choice-name">{tag.name}</span><SystemTagLabel tag={tag}/></label>)}</div>
         </div>}
         <div className="row">{newTags.map(name => <span className="tag" key={name}>{name}<button type="button" className="secondary" aria-label={'Убрать новый тег ' + name} onClick={() => setNewTags(items => items.filter(item => item !== name))}>×</button></span>)}</div>
         <label>Свой тег<input value={tagName} maxLength={50} onChange={event => setTagName(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); queueTag(); } }} /></label><button type="button" className="secondary" disabled={!tagName.trim() || busy} onClick={queueTag}>Добавить тег в задачу</button>

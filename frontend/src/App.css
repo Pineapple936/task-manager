@@ -514,3 +514,8 @@ button.task-controls-toggle { display:flex; align-items:center; gap:10px; width:
 /* Системные теги можно назначать, но нельзя менять в справочнике. */
 .system-tag-label { color:#72596a; font-size:.75rem; font-weight:400; line-height:1.2; text-align:right; flex:0 1 auto; }
 .tag-choice-name { flex:1 1 0; min-width:0; overflow-wrap:anywhere; }
+
+/* Список тегов в форме: около трёх строк, остальные доступны при прокрутке. */
+.choice-list.tag-choice-list { display:flex; flex-direction:column; gap:4px; max-height:calc(3 * 44px + 2 * 4px); overflow-y:auto; overscroll-behavior:contain; scrollbar-gutter:stable; padding:0 5px 0 0; }
+.tag-choice-list .check-option { flex:0 0 auto; min-height:44px; padding:5px 7px; border:1px solid #efdfeb; border-radius:7px; min-width:0; }
+.tag-choice-list .system-tag-label { max-width:42%; }
