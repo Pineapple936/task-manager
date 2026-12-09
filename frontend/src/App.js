@@ -133,11 +133,12 @@ function localDateTime(value) {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }
 
-function TaskForm({ task, onSave, onCancel, tags = [] }) {
+function TaskForm({ task, onSave, onCancel, tags = [], directory, user }) {
   const dialog = useRef(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
+  const [newMembers, setNewMembers] = useState([]);
   const [selectedTags, setSelectedTags] = useState((task?.tags || []).map(tag => tag.id));
   const [newTags, setNewTags] = useState([]);
   const [tagName, setTagName] = useState('');
@@ -174,7 +175,7 @@ function TaskForm({ task, onSave, onCancel, tags = [] }) {
       : values;
     setBusy(true);
     setError('');
-    try { await onSave(changes, { selectedTags, newTags }); } catch (err) { setError(err.message); } finally { setBusy(false); }
+    try { await onSave(changes, { selectedTags, newTags, newMembers }); } catch (err) { setError(err.message); } finally { setBusy(false); }
   }
   return <dialog ref={dialog} className="panel task-form-dialog" aria-labelledby="task-form-title"
     onCancel={event => { event.preventDefault(); if (!busy) onCancel(); }}>
@@ -192,6 +193,10 @@ function TaskForm({ task, onSave, onCancel, tags = [] }) {
         <div className="row">{newTags.map(name => <span className="tag" key={name}>{name}<button type="button" className="secondary" aria-label={'Убрать новый тег ' + name} onClick={() => setNewTags(items => items.filter(item => item !== name))}>×</button></span>)}</div>
         <label>Свой тег<input value={tagName} maxLength={50} onChange={event => setTagName(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); queueTag(); } }} /></label><button type="button" className="secondary" disabled={!tagName.trim() || busy} onClick={queueTag}>Добавить тег в задачу</button>
       </fieldset>
+      {(!task || user.role === 'ADMIN' || task.members.some(member => member.userId === user.id && member.role === 'owner')) && <fieldset className="stack form-options"><legend>Участники</legend>
+        {newMembers.map(member => <div className="row" key={member.userId}><span className="record-name">{member.username || 'Участник по ID'} · {roleLabels[member.role]}</span><button type="button" className="secondary" onClick={() => setNewMembers(items => items.filter(item => item.userId !== member.userId))}>Убрать</button></div>)}
+        <MemberPicker users={directory} selectedIds={[user.id, ...(task?.members || []).map(member => member.userId), ...newMembers.map(member => member.userId)]} busy={busy} onAdd={member => setNewMembers(items => [...items, member])} />
+      </fieldset>}
       {error && <p role="alert">{error}</p>}
       <div className="row">
         <button disabled={busy}>{busy ? 'Сохраняю…' : 'Сохранить'}</button>
@@ -201,7 +206,19 @@ function TaskForm({ task, onSave, onCancel, tags = [] }) {
   </dialog>;
 }
 
-function TaskDetails({ task, tags, user, mutate, busy, error, onClose, initialSection, onOpenTask }) {
+function MemberPicker({ users, selectedIds = [], onAdd, busy }) {
+  const [search, setSearch] = useState('');
+  const [selected, setSelected] = useState('');
+  const [role, setRole] = useState('editor');
+  const choices = users?.filter(item => !selectedIds.includes(item.id) && item.username.toLocaleLowerCase('ru').includes(search.trim().toLocaleLowerCase('ru'))) || [];
+  return <div className="stack"><label>{users ? 'Имя или логин участника' : 'ID участника (временный способ)'}<input type={users ? 'search' : 'number'} min="1" max={Number.MAX_SAFE_INTEGER} value={users ? search : selected} onChange={e => { if (users) { setSearch(e.target.value); setSelected(''); } else setSelected(e.target.value); }} /></label>
+    {users ? <label>Выбрать пользователя<select value={selected} onChange={e => setSelected(e.target.value)}><option value="">{choices.length ? 'Выберите пользователя' : 'Совпадений нет'}</option>{choices.map(item => <option value={item.id} key={item.id}>{item.username}</option>)}</select></label> : <small>Поиск по имени пока доступен только администратору: сервер не предоставляет справочник обычному пользователю.</small>}
+    <label>Роль<select value={role} onChange={e => setRole(e.target.value)}><option value="editor">Редактор</option><option value="viewer">Читатель</option></select></label>
+    <button type="button" disabled={busy || !Number.isSafeInteger(Number(selected)) || Number(selected) < 1 || selectedIds.includes(Number(selected))} onClick={() => { onAdd({ userId: Number(selected), role, username: users?.find(item => item.id === Number(selected))?.username }); setSelected(''); setSearch(''); }}>Добавить участника</button>
+  </div>;
+}
+
+function TaskDetails({ task, tags, user, mutate, busy, error, onClose, initialSection, onOpenTask, directory }) {
   const dialog = useRef(null);
   const [section, setSection] = useState(initialSection);
   useEffect(() => {
@@ -209,7 +226,7 @@ function TaskDetails({ task, tags, user, mutate, busy, error, onClose, initialSe
     element.showModal();
     return () => element.close();
   }, []);
-  const role = task.members.find(member => member.userId === user.id)?.role;
+  const role = user.role === 'ADMIN' ? 'owner' : task.members.find(member => member.userId === user.id)?.role;
   const canEdit = role === 'owner' || role === 'editor';
   const availableTags = tags.filter(tag => !task.tags.some(current => current.id === tag.id));
   const base = '/tasks/' + task.id;
@@ -267,15 +284,7 @@ function TaskDetails({ task, tags, user, mutate, busy, error, onClose, initialSe
             <button disabled={busy} className="secondary" onClick={() => mutate(base + '/members/' + member.userId, 'DELETE')}>Убрать доступ</button>
           </>}
         </li>)}</ul>
-        {role === 'owner' && <form className="row" onSubmit={event => {
-          event.preventDefault();
-          const form = new FormData(event.currentTarget);
-          mutate(base + '/members', 'POST', { userId: Number(form.get('userId')), role: form.get('role') });
-        }}>
-          <input aria-label="ID пользователя" name="userId" type="number" min="1" max={Number.MAX_SAFE_INTEGER} placeholder="ID пользователя" required />
-          <select aria-label="Роль нового участника" name="role"><option value="editor">Редактор</option><option value="viewer">Читатель</option></select>
-          <button disabled={busy}>Добавить участника</button>
-        </form>}
+        {role === 'owner' && <MemberPicker users={directory} selectedIds={task.members.map(member => member.userId)} busy={busy} onAdd={({ userId, role }) => mutate(base + '/members', 'POST', { userId, role })} />}
       </section>}
     </div>
   </dialog>;
@@ -478,6 +487,8 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
   const [allTasks, setAllTasks] = useState([]);
   const [listReady, setListReady] = useState(false);
   const [tags, setTags] = useState([]);
+  const [directory, setDirectory] = useState(null);
+  useEffect(() => { if (user.role !== 'ADMIN') return; let active = true; api('/admin/users').then(items => { if (active) setDirectory(items); }).catch(err => { if (active) setError(err.message); }); return () => {active = false;}; }, [user.role]);
   const [details, setDetails] = useState(null);
   const [detailSection, setDetailSection] = useState('note');
   const detailRequest = useRef(0);
@@ -627,6 +638,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
     setPermissionFeedback(null);
 
     function showRestriction(role) {
+      if (user.role === 'ADMIN') return false;
       if (role === 'viewer') {
         setPermissionFeedback({ id: task.id, message: 'У тебя роль «Читатель». Эту задачу можно только просматривать.' });
         return true;
@@ -646,7 +658,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
       const role = members.find(member => member.userId === user.id)?.role;
       setTaskRoles(current => ({ ...current, [task.id]: role }));
       if (showRestriction(role)) return;
-      if (role !== 'owner' && role !== 'editor') {
+      if (user.role !== 'ADMIN' && role !== 'owner' && role !== 'editor') {
         setPermissionFeedback({ id: task.id, message: 'Не удалось подтвердить права на изменение этой задачи.' });
         return;
       }
@@ -673,7 +685,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
     }
   }
 
-  async function save(values, { selectedTags, newTags }) {
+  async function save(values, { selectedTags, newTags, newMembers }) {
     setError('');
     const { status: nextStatus, ...baseValues } = values;
     let saved = editor.task;
@@ -691,6 +703,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
     }
     for (const id of oldTags) if (!desired.has(id)) await attempt('Удаление тега из задачи', () => api(base + '/tags/' + id, 'DELETE'));
     for (const id of desired) if (!oldTags.has(id)) await attempt('Добавление тега к задаче', () => api(base + '/tags/' + id, 'POST'));
+    for (const member of newMembers) await attempt('Добавление участника ' + (member.username || ''), () => api(base + '/members', 'POST', { userId: member.userId, role: member.role }));
     if (nextStatus && nextStatus !== saved.status) {
       try { await api(base, 'PATCH', { status: nextStatus }); setStatusFeedback({ id: saved.id, message: 'Статус сохранён.', success: true }); }
       catch (err) { problems.push('Статус: ' + err.message); }
@@ -779,7 +792,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
           <ExecutionTime label="Поиск по дереву" value={timings.search} />
         </div>}
       </section>}
-      {editor && <TaskForm key={editor.task?.id || 'new'} task={editor.task} tags={tags} onSave={save} onCancel={() => setEditor(null)} />}
+      {editor && <TaskForm key={editor.task?.id || 'new'} task={editor.task} tags={tags} directory={directory} user={user} onSave={save} onCancel={() => setEditor(null)} />}
       {listReady && allTasks.length > 0 && !tasks.length && <p className="panel">По выбранным условиям задачи не найдены.</p>}
       {tasks.map(task => {
         const expanded = details?.id === task.id;
@@ -807,11 +820,11 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
           </div>}
           <div className="row">{task.tags.map(tag => <span className="tag" key={tag.id}>{tag.name}</span>)}</div>
           <div className="row">
-            {role !== 'viewer' && <><button type="button" className="secondary link-action" disabled={busy || checkingPermission !== null}
+            {(user.role === 'ADMIN' || role !== 'viewer') && <><button type="button" className="secondary link-action" disabled={busy || checkingPermission !== null}
               onClick={() => runCardAction(task, 'link')}>↗ Связать</button>
             <button type="button" className="secondary" disabled={busy || checkingPermission !== null}
               onClick={() => runCardAction(task, 'edit')}>✎ Изменить</button></>}
-            {role !== 'viewer' && role !== 'editor' && <button type="button" className="danger-action" disabled={busy || checkingPermission !== null}
+            {(user.role === 'ADMIN' || (role !== 'viewer' && role !== 'editor')) && <button type="button" className="danger-action" disabled={busy || checkingPermission !== null}
               onClick={() => runCardAction(task, 'delete')}>Удалить</button>}
           </div>
           {checkingPermission === task.id && <p role="status">Проверяю права…</p>}
@@ -819,7 +832,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
         </article>;
       })}
     </>}
-    {details && <TaskDetails key={details.id} task={details} tags={tags} user={user}
+    {details && <TaskDetails key={details.id} task={details} tags={tags} user={user} directory={directory}
       mutate={mutate} busy={busy} error={error} initialSection={detailSection} onClose={closeDetails} onOpenTask={open} />}
     {deleteTask && <ConfirmDialog title="Удаление задачи" message={'Удалить задачу «' + deleteTask.name + '»? Это действие нельзя отменить.'} onClose={() => setDeleteTask(null)} onConfirm={async () => { await api('/tasks/' + deleteTask.id, 'DELETE'); if (details?.id === deleteTask.id) closeDetails(); load().catch(err => setError(err.message)); }} />}
     {linkTask && <LinkDialog task={linkTask} allTasks={allTasks}
