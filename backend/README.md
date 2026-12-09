@@ -36,10 +36,9 @@ mvn spring-boot:run
 в окружении запуска
 Maven не читает `.env` автоматически
 
-## Консольные инструменты
+## Замеры алгоритмов
 
-`AdminCreator` и `Benchmark` находятся в пакете `com.team.task_manager.tool`
-Они запускаются отдельно, без Spring-контекста
+`Benchmark` находится в пакете `com.team.task_manager.tool` и запускается без Spring-контекста
 
 Из папки `backend` собери классы и список зависимостей:
 
@@ -50,37 +49,7 @@ mvn compile dependency:build-classpath -Dmdep.outputFile=target/classpath.txt
 Для сборки нужны запущенная PostgreSQL и переменные `DB_HOST`, `DB_PORT`,
 `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD`: Maven применяет миграции и генерирует jOOQ
 
-### Создание администратора
-
-Задай `ADMIN_USERNAME` и `ADMIN_PASSWORD` в окружении запуска
-Пароль должен содержать от 8 до 32 символов, как при обычной регистрации
-Утилита использует `DB_*`; значения по умолчанию совпадают с настройками приложения
-Схема БД должна быть подготовлена миграциями
-
-```bash
-java -cp "target/classes:$(cat target/classpath.txt)" com.team.task_manager.tool.AdminCreator
-```
-
-Будет создан новый пользователь с ролью `ADMIN` и BCrypt-хешем пароля
-Если логин занят, утилита завершится с кодом `1`, не меняя существующий аккаунт
-После создания можно войти через обычную форму входа и убрать `ADMIN_PASSWORD` из окружения
-Утилита не читает `.env` и не выполняется при запуске бэкенда
-
-Для запуска в Docker задай `ADMIN_USERNAME` и `ADMIN_PASSWORD` в корневом `.env`
-Docker Compose передаст их в контейнер бэкенда
-После изменения `.env` пересоздай контейнер и дождись готовности бэкенда:
-
-```bash
-docker compose up -d --build --wait backend
-```
-
-Затем из корня проекта вручную запусти создание администратора:
-
-```bash
-docker compose exec backend sh -ec 'mvn --batch-mode --no-transfer-progress dependency:build-classpath -Dmdep.outputFile=target/classpath.txt && exec java -cp "target/classes:$(cat target/classpath.txt)" com.team.task_manager.tool.AdminCreator'
-```
-
-### Замеры алгоритмов
+Запусти бенчмарк:
 
 ```bash
 java -cp "target/classes:$(cat target/classpath.txt)" com.team.task_manager.tool.Benchmark
