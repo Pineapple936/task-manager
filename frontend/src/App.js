@@ -149,6 +149,7 @@ function TaskForm({ task, onSave, onCancel }) {
     const form = new FormData(event.currentTarget);
     const name = form.get('name').trim();
     if (!name) { setError('Введи название задачи.'); return; }
+    if (!task && !form.get('deadline')) { setError('Укажи срок выполнения.'); return; }
     const values = { name, description: form.get('description') };
     values.priority = Number(form.get('priority'));
     values.deadline = task && form.get('deadline') === localDateTime(task.deadline) ? task.deadline : form.get('deadline') ? new Date(form.get('deadline')).toISOString() : null;
@@ -169,7 +170,7 @@ function TaskForm({ task, onSave, onCancel }) {
       <label>Описание<textarea name="description" defaultValue={task?.description} maxLength={5000} rows={3} /></label>
       <div className="task-form-fields">
         <label>Приоритет<input name="priority" type="number" min="0" max="10" defaultValue={task?.priority ?? 5} required /></label>
-        <label>Срок<input name="deadline" type="datetime-local" defaultValue={localDateTime(task?.deadline)} /></label>
+        <label>Срок выполнения {(!task || task.deadline) && '*'}<input name="deadline" type="datetime-local" defaultValue={localDateTime(task?.deadline)} required={!task || Boolean(task.deadline)} /></label>
         <label>Статус<select name="status" defaultValue={task?.status || 'planned'}>{Object.entries(statuses).map(([key,title]) => <option key={key} value={key}>{title}</option>)}</select></label>
       </div>
       {error && <p role="alert">{error}</p>}
@@ -635,7 +636,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
     if (editor.task) {
       if (Object.keys(values).length) await api('/tasks/' + editor.task.id, 'PATCH', values);
       if (values.status) setStatusFeedback({ id: editor.task.id, message: 'Статус сохранён.', success: true });
-      if (details?.id === editor.task.id) setDetails(await api('/tasks/' + editor.task.id));
+      if (details?.id === editor.task.id) { try { setDetails(await api('/tasks/' + editor.task.id)); } catch (err) { setError('Задача сохранена, но обновить её не удалось: ' + err.message); } }
     } else {
       const { status: nextStatus, ...createValues } = values;
       const created = await api('/tasks', 'POST', createValues);
