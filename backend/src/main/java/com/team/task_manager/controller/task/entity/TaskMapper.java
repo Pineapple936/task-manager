@@ -101,24 +101,12 @@ public class TaskMapper {
             UpdateTaskRequest request
     ) {
         return new TaskUpdateDto(
-                request.name()
-                        .orElse(null),
-                request.description()
-                        .orElse(null),
-                request.priority()
-                        .orElse(null),
-                toDatabaseStatus(
-                        request.status()
-                                .orElse(null)
-                ),
-                request.deadline()
-                        .orElse(null),
-                request.deadline()
-                        .isPresent(),
+                request.name(),
+                request.description() == null ? "" : request.description(),
+                request.priority(),
+                toDatabaseStatus(request.status()),
+                request.deadline(),
                 request.estimatedDurationMinutes()
-                        .orElse(null),
-                request.estimatedDurationMinutes()
-                        .isPresent()
         );
     }
 

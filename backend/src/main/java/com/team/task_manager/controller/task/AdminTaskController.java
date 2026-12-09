@@ -25,7 +25,7 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
-import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -149,7 +149,7 @@ public class AdminTaskController {
         return taskMapper.toDetailsResponse(task, taskMemberService.findAll(task.id(), user.id()));
     }
 
-    @PatchMapping("/{taskId}")
+    @PutMapping("/{taskId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void update(
             @PathVariable

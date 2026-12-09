@@ -59,13 +59,11 @@ class TaskServiceTest {
     );
     private final TaskUpdateDto update = new TaskUpdateDto(
             "Changed",
+            "Description",
+            5,
+            TaskStatus.planned,
             null,
-            null,
-            null,
-            null,
-            false,
-            null,
-            false
+            null
     );
 
     @BeforeEach
@@ -266,14 +264,12 @@ class TaskServiceTest {
         );
         when(repository.findById(20L)).thenReturn(Optional.of(dependent));
         TaskUpdateDto completion = new TaskUpdateDto(
-                null,
-                null,
-                null,
+                "Task",
+                "Description",
+                5,
                 TaskStatus.completed,
                 null,
-                false,
-                null,
-                false
+                null
         );
 
         assertThrows(
@@ -297,14 +293,12 @@ class TaskServiceTest {
         );
         when(repository.findById(20L)).thenReturn(Optional.of(dependent));
         TaskUpdateDto completion = new TaskUpdateDto(
-                null,
-                null,
-                null,
+                "Task",
+                "Description",
+                5,
                 TaskStatus.completed,
                 null,
-                false,
-                null,
-                false
+                null
         );
 
         assertThrows(
@@ -328,14 +322,12 @@ class TaskServiceTest {
         );
         when(repository.findById(20L)).thenReturn(Optional.of(dependent));
         TaskUpdateDto completion = new TaskUpdateDto(
-                null,
-                null,
-                null,
+                "Task",
+                "Description",
+                5,
                 TaskStatus.completed,
                 null,
-                false,
-                null,
-                false
+                null
         );
         when(repository.update(20L, completion)).thenReturn(Optional.of(task));
 
@@ -350,14 +342,12 @@ class TaskServiceTest {
     @Test
     void completesTaskWithoutDependencies() {
         TaskUpdateDto completion = new TaskUpdateDto(
-                null,
-                null,
-                null,
+                "Task",
+                "Description",
+                5,
                 TaskStatus.completed,
                 null,
-                false,
-                null,
-                false
+                null
         );
         when(repository.update(20L, completion)).thenReturn(Optional.of(task));
 
@@ -393,14 +383,12 @@ class TaskServiceTest {
     @Test
     void passesExplicitNullDeadlineToRepository() {
         TaskUpdateDto clearDeadline = new TaskUpdateDto(
+                "Task",
+                "Description",
+                5,
+                TaskStatus.planned,
                 null,
-                null,
-                null,
-                null,
-                null,
-                true,
-                null,
-                false
+                null
         );
         when(repository.update(20L, clearDeadline)).thenReturn(Optional.of(task));
 

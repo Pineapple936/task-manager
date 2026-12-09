@@ -9,8 +9,6 @@ public record TaskUpdateDto(
         Integer priority,
         TaskStatus status,
         OffsetDateTime deadline,
-        boolean deadlineSpecified,
-        Integer estimatedDurationMinutes,
-        boolean estimatedDurationSpecified
+        Integer estimatedDurationMinutes
 ) {
 }

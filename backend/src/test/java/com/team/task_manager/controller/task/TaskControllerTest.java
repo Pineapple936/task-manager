@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -24,6 +25,7 @@ import com.team.task_manager.jooq.generated.enums.TaskMemberRole;
 import com.team.task_manager.jooq.generated.enums.TaskStatus;
 import com.team.task_manager.repository.task.entity.TaskDto;
 import com.team.task_manager.repository.task.entity.TaskMemberDto;
+import com.team.task_manager.repository.task.entity.TaskUpdateDto;
 import com.team.task_manager.service.algorithm.AlgorithmResult;
 import com.team.task_manager.service.security.entity.AuthenticatedUser;
 import com.team.task_manager.repository.user.entity.UserRole;
@@ -71,7 +73,6 @@ class TaskControllerTest {
         JacksonConfig config = new JacksonConfig();
         var builder = JsonMapper.builder()
                 .findAndAddModules();
-        builder.addModule(config.jsonNullableModule());
         config.rejectFloatingPointIntegers()
                 .customize(builder);
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
@@ -141,8 +142,8 @@ class TaskControllerTest {
                 .thenThrow(new TaskCompletionBlockedException(20L));
 
         mockMvc.perform(
-                patch("/tasks/20").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"status\":\"completed\"}")
+                put("/tasks/20").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Task\",\"priority\":5,\"status\":\"completed\"}")
         )
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.status").value(409))
@@ -332,53 +333,106 @@ class TaskControllerTest {
     @Test
     void updatesTaskWithoutResponseBody() throws Exception {
         mockMvc.perform(
-                patch("/tasks/20").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"name\":\"Updated task\"}")
+                put("/tasks/20").contentType(MediaType.APPLICATION_JSON)
+                        .content(
+                                "{\"name\":\"Updated task\",\"priority\":0,\"status\":\"planned\"}"
+                        )
         )
                 .andExpect(status().isNoContent())
                 .andExpect(content().string(""));
 
-        verify(taskService).update(eq(20L), any(), eq(USER_ID));
+        verify(taskService).update(
+                20L, new TaskUpdateDto(
+                        "Updated task",
+                        "",
+                        0,
+                        TaskStatus.planned,
+                        null,
+                        null
+                ), USER_ID
+        );
         verifyNoInteractions(taskMemberService);
     }
 
-    // Проверяет установку, очистку и пропуск длительности в PATCH
+    // Проверяет передачу всех полей полной замены в сервис
     @Test
-    void passesEstimatedDurationUpdateAndPresenceToService() throws Exception {
+    void passesAllReplacementFieldsToService() throws Exception {
         mockMvc.perform(
-                patch("/tasks/20").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"estimatedDurationMinutes\":90}")
+                put("/tasks/20").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Changed","description":"New description","priority":10,
+                                 "status":"started","deadline":"2026-12-15T12:00:00Z",
+                                 "estimatedDurationMinutes":90}
+                                """)
         )
                 .andExpect(status().isNoContent());
         verify(taskService).update(
-                eq(20L),
-                argThat(
-                        update -> update.estimatedDurationSpecified() && Integer.valueOf(90)
-                                .equals(update.estimatedDurationMinutes())
-                ), eq(USER_ID)
+                20L, new TaskUpdateDto(
+                        "Changed",
+                        "New description",
+                        10,
+                        TaskStatus.started,
+                        OffsetDateTime.parse("2026-12-15T12:00:00Z"),
+                        90
+                ), USER_ID
         );
+    }
 
+    // Проверяет очистку необязательных полей при явном null
+    @Test
+    void clearsOptionalFieldsWithExplicitNull() throws Exception {
         mockMvc.perform(
-                patch("/tasks/20").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"estimatedDurationMinutes\":null}")
+                put("/tasks/20").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Task","priority":5,"status":"planned",
+                                 "description":null,"deadline":null,"estimatedDurationMinutes":null}
+                                """)
         )
                 .andExpect(status().isNoContent());
         verify(taskService).update(
-                eq(20L),
-                argThat(
-                        update -> update.estimatedDurationSpecified()
-                                && update.estimatedDurationMinutes() == null
-                ), eq(USER_ID)
+                20L, new TaskUpdateDto(
+                        "Task",
+                        "",
+                        5,
+                        TaskStatus.planned,
+                        null,
+                        null
+                ), USER_ID
         );
+    }
 
+    // Проверяет отказ при отсутствии обязательных полей полной замены
+    @ParameterizedTest
+    @ValueSource(
+            strings = {"{}", "{\"priority\":5,\"status\":\"planned\"}",
+                    "{\"name\":\"Task\",\"status\":\"planned\"}",
+                    "{\"name\":\"Task\",\"priority\":5}",
+                    "{\"name\":\" \",\"priority\":5,\"status\":\"planned\"}",
+                    "{\"name\":null,\"priority\":5,\"status\":\"planned\"}",
+                    "{\"name\":\"Task\",\"priority\":null,\"status\":\"planned\"}",
+                    "{\"name\":\"Task\",\"priority\":5,\"status\":null}"}
+    )
+    void rejectsIncompleteReplacement(
+            String body
+    ) throws Exception {
+        mockMvc.perform(
+                put("/tasks/20").contentType(MediaType.APPLICATION_JSON)
+                        .content(body)
+        )
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("VALIDATION_ERROR"));
+        verifyNoInteractions(taskService, taskMemberService);
+    }
+
+    // Проверяет отсутствие прежней ручки частичного изменения задачи
+    @Test
+    void rejectsPatchForTask() throws Exception {
         mockMvc.perform(
                 patch("/tasks/20").contentType(MediaType.APPLICATION_JSON)
-                        .content("{}")
+                        .content("{\"name\":\"Task\",\"priority\":5,\"status\":\"planned\"}")
         )
-                .andExpect(status().isNoContent());
-        verify(taskService).update(
-                eq(20L), argThat(update -> !update.estimatedDurationSpecified()), eq(USER_ID)
-        );
+                .andExpect(status().isMethodNotAllowed());
+        verifyNoInteractions(taskService, taskMemberService);
     }
 
     // Проверяет валидацию длительности при создании и изменении без вызова сервиса
@@ -397,8 +451,13 @@ class TaskControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").value("VALIDATION_ERROR"));
         mockMvc.perform(
-                patch("/tasks/20").contentType(MediaType.APPLICATION_JSON)
-                        .content(body)
+                put("/tasks/20").contentType(MediaType.APPLICATION_JSON)
+                        .content(
+                                """
+                                        {"name":"Task","priority":5,"status":"planned","estimatedDurationMinutes":%s}
+                                        """
+                                        .formatted(duration)
+                        )
         )
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").value("VALIDATION_ERROR"));
@@ -651,8 +710,11 @@ class TaskControllerTest {
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.error").value("VALIDATION_ERROR"));
             mockMvc.perform(
-                    patch("/tasks/20").contentType(MediaType.APPLICATION_JSON)
-                            .content("{\"priority\":" + priority + "}")
+                    put("/tasks/20").contentType(MediaType.APPLICATION_JSON)
+                            .content(
+                                    "{\"name\":\"Task\",\"status\":\"planned\",\"priority\":"
+                                            + priority + "}"
+                            )
             )
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.error").value("VALIDATION_ERROR"));
