@@ -34,7 +34,6 @@ import com.team.task_manager.service.task.TaskImportService;
 import com.team.task_manager.service.task.entity.filter.TaskFilterCriteria;
 import com.team.task_manager.service.task.entity.sort.SortDirection;
 import com.team.task_manager.service.task.entity.sort.TaskSortField;
-import com.team.task_manager.service.task.entity.sort.TopNAlgorithm;
 import java.time.OffsetDateTime;
 import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
@@ -111,23 +110,22 @@ class TaskControllerTest {
         verifyNoInteractions(taskService);
     }
 
-    // Проверяет, что Top N всегда использует BST независимо от параметра algorithm
+    // Проверяет, что параметр algorithm не передаётся пользователем в сервис Top N
     @ParameterizedTest
     @ValueSource(
             strings = {"/tasks/top-priority?n=3", "/tasks/top-priority?n=3&algorithm=QUICK",
                     "/tasks/top-priority?n=3&algorithm=unknown"}
     )
-    void alwaysUsesBstForTopN(
+    void ignoresAlgorithmParameterForTopN(
             String url
     ) throws Exception {
-        when(taskService.getTopNPriorityTasks(USER_ID, 3, TopNAlgorithm.BST))
-                .thenReturn(java.util.List.of());
+        when(taskService.getTopNPriorityTasks(USER_ID, 3)).thenReturn(java.util.List.of());
 
         mockMvc.perform(get(url))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$").isEmpty());
 
-        verify(taskService).getTopNPriorityTasks(USER_ID, 3, TopNAlgorithm.BST);
+        verify(taskService).getTopNPriorityTasks(USER_ID, 3);
     }
 
     // Проверяет ответ 409 при завершении задачи с невыполненными зависимостями
@@ -603,7 +601,7 @@ class TaskControllerTest {
         var tasks = java.util.List.of(task);
         when(taskService.findAll(eq(USER_ID), any(), any(), any())).thenReturn(tasks);
         when(taskService.searchTasks(USER_ID, "Task")).thenReturn(tasks);
-        when(taskService.getTopNPriorityTasks(USER_ID, 5, TopNAlgorithm.BST)).thenReturn(tasks);
+        when(taskService.getTopNPriorityTasks(USER_ID, 5)).thenReturn(tasks);
         when(taskService.getRecommendedOrder(USER_ID, null)).thenReturn(tasks);
         when(taskMemberService.findAllByTaskIds(java.util.List.of(20L), USER_ID)).thenReturn(
                 java.util.Map.of(

@@ -6,6 +6,7 @@ import static org.mockito.Mockito.*;
 import com.team.task_manager.controller.error.exception.task.TaskDependencyCycleException;
 import com.team.task_manager.jooq.generated.enums.TaskStatus;
 import com.team.task_manager.repository.task.TaskRepository;
+import com.team.task_manager.repository.task.algorithm.entity.TaskAlgorithmSettingsDto;
 import com.team.task_manager.repository.task.entity.TaskDependencyDto;
 import com.team.task_manager.repository.task.entity.TaskDto;
 import com.team.task_manager.repository.user.entity.UserDto;
@@ -17,6 +18,7 @@ import com.team.task_manager.service.task.entity.sort.SortAlgorithm;
 import java.time.OffsetDateTime;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -25,14 +27,28 @@ class TaskPlanningTest {
     private final TaskRepository repository = mock(TaskRepository.class);
     private final UserService userService = mock(UserService.class);
     private final TaskSorter taskSorter = spy(new TaskSorter());
+    private final TaskAlgorithmSettingsService settingsService = mock(
+            TaskAlgorithmSettingsService.class
+    );
     private final TaskService service = new TaskService(
             repository,
             mock(TagService.class),
             mock(TaskMemberService.class),
             new TaskFilter(),
             taskSorter,
-            userService
+            userService,
+            settingsService
     );
+
+    @BeforeEach
+    void setUp() {
+        when(settingsService.find()).thenReturn(
+                new TaskAlgorithmSettingsDto(
+                        SortAlgorithm.MERGE,
+                        TopNAlgorithm.BST
+                )
+        );
+    }
 
     // Проверяет выдачу N задач с наибольшим приоритетом
     @Test
@@ -42,7 +58,7 @@ class TaskPlanningTest {
         TaskDto medium = task(3L, 5);
         when(repository.findAllByUserId(10L)).thenReturn(List.of(low, high, medium));
 
-        var result = service.getTopNPriorityTasks(10L, 2, TopNAlgorithm.BST);
+        var result = service.getTopNPriorityTasks(10L, 2);
 
         assertEquals(List.of(high, medium), result);
     }
@@ -77,9 +93,16 @@ class TaskPlanningTest {
         verify(repository, never()).findAllByUserId(any());
     }
 
-    // Проверяет, что обычный пользователь получает только свои задачи через BST
+    // Проверяет, что пользователь не может подменить область поиска и настроенный
+    // алгоритм
     @Test
     void ordinaryUserCannotOverrideTopNScopeOrAlgorithm() {
+        when(settingsService.find()).thenReturn(
+                new TaskAlgorithmSettingsDto(
+                        SortAlgorithm.MERGE,
+                        TopNAlgorithm.INSERTION
+                )
+        );
         when(userService.findById(10L)).thenReturn(
                 new UserDto(
                         10L,
@@ -96,7 +119,7 @@ class TaskPlanningTest {
         assertEquals(List.of(task), result.result());
         verify(repository, never()).findAll();
         verify(repository, never()).findAllByUserId(20L);
-        verifyNoInteractions(taskSorter);
+        verify(taskSorter).sort(anyList(), eq(SortAlgorithm.INSERTION), any());
     }
 
     // Проверяет одинаковый порядок Top N без учёта длительности для всех алгоритмов
@@ -110,10 +133,19 @@ class TaskPlanningTest {
                 .thenReturn(List.of(withoutDeadline, sameDeadline, withDeadline));
         List<TaskDto> expected = List.of(withDeadline, sameDeadline, withoutDeadline);
 
-        assertEquals(expected, service.getTopNPriorityTasks(10L, 10, TopNAlgorithm.BST));
-        assertEquals(expected, service.getTopNPriorityTasks(10L, 10, TopNAlgorithm.QUICK));
-        assertEquals(expected, service.getTopNPriorityTasks(10L, 10, TopNAlgorithm.MERGE));
-        assertEquals(expected, service.getTopNPriorityTasks(10L, 10, TopNAlgorithm.INSERTION));
+        for (TopNAlgorithm algorithm : TopNAlgorithm.values()) {
+            when(settingsService.find()).thenReturn(
+                    new TaskAlgorithmSettingsDto(
+                            SortAlgorithm.MERGE,
+                            algorithm
+                    )
+            );
+            assertEquals(expected, service.getTopNPriorityTasks(10L, 10));
+            if (algorithm != TopNAlgorithm.BST) {
+                verify(taskSorter)
+                        .sort(anyList(), eq(SortAlgorithm.valueOf(algorithm.name())), any());
+            }
+        }
     }
 
     // Проверяет длительность, null и ID для всех задач и выбранного набора
@@ -334,7 +366,7 @@ class TaskPlanningTest {
         when(repository.findAllByUserId(10L)).thenReturn(List.of());
 
         assertEquals(List.of(), service.getRecommendedOrder(10L, null));
-        assertEquals(List.of(), service.getTopNPriorityTasks(10L, 3, TopNAlgorithm.BST));
+        assertEquals(List.of(), service.getTopNPriorityTasks(10L, 3));
     }
 
     // Проверяет рекомендации только по выбранным доступным задачам без дублей

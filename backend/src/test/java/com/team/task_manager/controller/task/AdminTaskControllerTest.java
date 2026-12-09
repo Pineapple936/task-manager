@@ -7,6 +7,9 @@ import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.nullValue;
 import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.times;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -20,6 +23,10 @@ import com.team.task_manager.repository.user.UserRepository;
 import com.team.task_manager.repository.user.entity.UserDto;
 import com.team.task_manager.service.security.entity.AuthenticatedUser;
 import com.team.task_manager.service.task.TaskService;
+import com.team.task_manager.service.task.TaskSorter;
+import com.team.task_manager.service.task.entity.sort.SortAlgorithm;
+import com.team.task_manager.service.task.entity.sort.SortDirection;
+import com.team.task_manager.service.task.entity.sort.TaskSortField;
 import jakarta.servlet.Filter;
 import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
@@ -44,6 +51,7 @@ import org.springframework.security.web.context.HttpSessionSecurityContextReposi
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.WebApplicationContext;
 import tools.jackson.databind.ObjectMapper;
@@ -63,6 +71,8 @@ class AdminTaskControllerTest {
     private TaskMemberRepository members;
     @Autowired
     private TaskService taskService;
+    @MockitoSpyBean
+    private TaskSorter taskSorter;
     @Autowired
     private DSLContext dsl;
     @Autowired
@@ -766,16 +776,64 @@ class AdminTaskControllerTest {
                 .andExpect(jsonPath("$.result[0].id").value(second.id()));
     }
 
-    // Проверяет выбор сортировки администратором для своих задач
+    // Проверяет настройку алгоритмов пользователей и отдельный выбор администратора
     @ParameterizedTest
     @ValueSource(strings = {"MERGE", "QUICK", "INSERTION"})
     void adminCanSortOwnTasks(
             String algorithm
     ) throws Exception {
+        mvc.perform(get("/admin/settings/algorithms").session(adminSession))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sortAlgorithm").value("MERGE"))
+                .andExpect(jsonPath("$.topNAlgorithm").value("BST"));
+        mvc.perform(
+                put("/admin/settings/algorithms").session(adminSession)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(
+                                "{\"sortAlgorithm\":\"" + algorithm + "\",\"topNAlgorithm\":\""
+                                        + algorithm + "\"}"
+                        )
+        )
+                .andExpect(status().isNoContent());
+        mvc.perform(get("/admin/settings/algorithms").session(adminSession))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sortAlgorithm").value(algorithm))
+                .andExpect(jsonPath("$.topNAlgorithm").value(algorithm));
+
         TaskDto ownTask = createTask(admin, "Own", 2, null);
         TaskDto shared = createTask(owner, "Shared", 9, null);
         createTask(otherOwner, "Other", 10, null);
         members.add(shared.id(), admin.id(), TaskMemberRole.editor);
+
+        MockHttpSession userSession = session(owner);
+        mvc.perform(
+                get("/tasks").session(userSession)
+                        .param("sortBy", "PRIORITY")
+                        .param("direction", "DESC")
+                        .param("algorithm", "ignored")
+        )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(shared.id()));
+        verify(taskSorter).sort(
+                anyList(), eq(SortAlgorithm.valueOf(algorithm)), eq(TaskSortField.PRIORITY),
+                eq(SortDirection.DESC)
+        );
+        mvc.perform(
+                get("/tasks/top-priority").session(userSession)
+                        .param("algorithm", "ignored")
+        )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(shared.id()));
+        verify(taskSorter, times(2)).sort(
+                anyList(), eq(SortAlgorithm.valueOf(algorithm)), any(java.util.Comparator.class)
+        );
+
+        mvc.perform(
+                put("/admin/settings/algorithms").session(adminSession)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"sortAlgorithm\":\"MERGE\",\"topNAlgorithm\":\"BST\"}")
+        )
+                .andExpect(status().isNoContent());
 
         mvc.perform(
                 get("/admin/tasks").session(adminSession)
@@ -791,6 +849,10 @@ class AdminTaskControllerTest {
                 .andExpect(jsonPath("$.result.length()").value(2))
                 .andExpect(jsonPath("$.result[0].id").value(shared.id()))
                 .andExpect(jsonPath("$.result[1].id").value(ownTask.id()));
+        verify(taskSorter, times(2)).sort(
+                anyList(), eq(SortAlgorithm.valueOf(algorithm)), eq(TaskSortField.PRIORITY),
+                eq(SortDirection.DESC)
+        );
     }
 
     // Проверяет пустой Top N без задач и при отсутствии выбранного пользователя
@@ -1259,7 +1321,8 @@ class AdminTaskControllerTest {
         for (MockHttpServletRequestBuilder request : List.of(
                 get("/admin/tasks"), get("/admin/tasks/top-priority"), get("/admin/tasks/1"),
                 post("/admin/tasks"), put("/admin/tasks/1"), delete("/admin/tasks/1"),
-                get("/admin/tags")
+                get("/admin/tags"), get("/admin/settings/algorithms"),
+                put("/admin/settings/algorithms")
         )) {
             mvc.perform(request)
                     .andExpect(status().isUnauthorized());
@@ -1568,6 +1631,23 @@ class AdminTaskControllerTest {
     // Проверяет валидацию параметров выдачи, ID и тела изменения
     @Test
     void rejectsInvalidFiltersAndUpdate() throws Exception {
+        for (String body : List.of(
+                "{}", "{\"sortAlgorithm\":\"QUICK\"}", "{\"topNAlgorithm\":\"BST\"}",
+                "{\"sortAlgorithm\":null,\"topNAlgorithm\":\"BST\"}",
+                "{\"sortAlgorithm\":\"BST\",\"topNAlgorithm\":\"BST\"}",
+                "{\"sortAlgorithm\":\"MERGE\",\"topNAlgorithm\":\"UNKNOWN\"}"
+        )) {
+            mvc.perform(
+                    put("/admin/settings/algorithms").session(adminSession)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(body)
+            )
+                    .andExpect(status().isBadRequest());
+        }
+        mvc.perform(get("/admin/settings/algorithms").session(adminSession))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sortAlgorithm").value("MERGE"))
+                .andExpect(jsonPath("$.topNAlgorithm").value("BST"));
         for (String query : List.of(
                 "userId=0", "priority=11", "priority=bad", "algorithm=UNKNOWN", "sortBy=UNKNOWN",
                 "direction=UNKNOWN", "status=UNKNOWN", "deadlineFrom=bad",

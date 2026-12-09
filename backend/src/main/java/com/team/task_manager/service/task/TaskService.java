@@ -49,6 +49,7 @@ public class TaskService {
     private final TaskFilter taskFilter;
     private final TaskSorter taskSorter;
     private final UserService userService;
+    private final TaskAlgorithmSettingsService algorithmSettingsService;
 
     @Transactional(readOnly = true)
     public List<TaskDto> findAll() {
@@ -70,9 +71,13 @@ public class TaskService {
             SortDirection sortDirection
     ) {
         UserDto user = userService.findById(currentUserId);
+        SortAlgorithm algorithm = sortField == null
+                ? null
+                : algorithmSettingsService.find()
+                        .sortAlgorithm();
         return filterAndSort(
                 taskRepository.findAllByUserId(user.id()), filterCriteria, sortField, sortDirection,
-                SortAlgorithm.MERGE
+                algorithm
         );
     }
 
@@ -87,9 +92,6 @@ public class TaskService {
     ) {
         UserDto user = userService.findById(currentUserId);
         List<TaskDto> tasks = findAvailableTasks(user, userId);
-        SortAlgorithm algorithm = user.role() == UserRole.ADMIN
-                ? sortAlgorithm
-                : SortAlgorithm.MERGE;
         List<TaskDto> filteredTasks = taskFilter.filter(tasks, filterCriteria);
         if (sortField == null) {
             return new AlgorithmResult<>(
@@ -97,6 +99,10 @@ public class TaskService {
                     null
             );
         }
+        SortAlgorithm algorithm = user.role() == UserRole.ADMIN
+                ? sortAlgorithm
+                : algorithmSettingsService.find()
+                        .sortAlgorithm();
         return AlgorithmTimer
                 .measure(() -> taskSorter.sort(filteredTasks, algorithm, sortField, sortDirection));
     }
@@ -336,11 +342,13 @@ public class TaskService {
     @Transactional(readOnly = true)
     public List<TaskDto> getTopNPriorityTasks(
             Long userId,
-            int n,
-            TopNAlgorithm algorithmType
+            int n
     ) {
         List<TaskDto> tasks = taskRepository.findAllByUserId(userId);
-        return selectTopNPriorityTasks(tasks, n, algorithmType);
+        return selectTopNPriorityTasks(
+                tasks, n, algorithmSettingsService.find()
+                        .topNAlgorithm()
+        );
     }
 
     @Transactional(readOnly = true)
@@ -352,7 +360,10 @@ public class TaskService {
     ) {
         UserDto user = userService.findById(currentUserId);
         List<TaskDto> tasks = findAvailableTasks(user, userId);
-        TopNAlgorithm algorithm = user.role() == UserRole.ADMIN ? algorithmType : TopNAlgorithm.BST;
+        TopNAlgorithm algorithm = user.role() == UserRole.ADMIN
+                ? algorithmType
+                : algorithmSettingsService.find()
+                        .topNAlgorithm();
         return AlgorithmTimer.measure(() -> selectTopNPriorityTasks(tasks, n, algorithm));
     }
 

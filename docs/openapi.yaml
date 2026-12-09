@@ -20,6 +20,51 @@ servers:
 security:
   - sessionCookie: []
 paths:
+  /admin/settings/algorithms:
+    get:
+      summary: Получить общие алгоритмы обычных ручек задач
+      description: |
+        Доступно только ADMIN. Начальные значения — MERGE для сортировки и BST для Top N.
+        Настройки сохраняются в БД; поиск и алгоритм рекомендаций не меняются.
+        Выбор алгоритма в административных ручках задач независим от этих настроек.
+      operationId: getTaskAlgorithmSettings
+      responses:
+        '200':
+          description: Текущие настройки алгоритмов
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskAlgorithmSettings'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    put:
+      summary: Заменить общие алгоритмы обычных ручек задач
+      description: |
+        Доступно только ADMIN. Оба поля обязательны и не допускают null.
+        Настройки применяются к следующим запросам без перезапуска приложения.
+        В GET /tasks сортировка запускается только при переданном sortBy.
+        В GET /tasks/top-priority используется выбранный алгоритм Top N.
+        Обновление пары настроек атомарно; ошибочный запрос их не изменяет.
+      operationId: updateTaskAlgorithmSettings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TaskAlgorithmSettings'
+      responses:
+        '204':
+          description: Настройки сохранены
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
   /auth/register:
     post:
       security: []
@@ -503,7 +548,8 @@ paths:
       summary: Получить список задач
       description: |
         Все фильтры необязательные. Если задана граница дедлайна, задачи без дедлайна исключаются.
-        При переданном `sortBy` применяется сортировка MERGE. Выбор алгоритма в этой ручке не предусмотрен.
+        При переданном sortBy применяется алгоритм из общих настроек администратора (изначально MERGE).
+        Без sortBy сортировка не запускается. Параметр algorithm игнорируется.
       operationId: getTasks
       parameters:
         - $ref: '#/components/parameters/StatusFilter'
@@ -553,7 +599,8 @@ paths:
         Учитываются все доступные пользователю задачи, включая выполненные и заблокированные зависимостями.
         Порядок: приоритет по убыванию, дедлайн по возрастанию (без дедлайна — в конце), ID по возрастанию.
         Если N больше количества задач, возвращаются все доступные задачи. При отсутствии задач возвращается пустой массив.
-        Всегда используется BST на основе собственного AVL-дерева; выбор алгоритма недоступен.
+        Используется алгоритм из общих настроек администратора (изначально BST на основе собственного AVL-дерева).
+        Параметр algorithm игнорируется: пользователь не может переопределить общий выбор.
       operationId: getTopNPriorityTasks
       parameters:
         - name: n
@@ -1356,6 +1403,20 @@ components:
         enum: [QUICK, INSERTION, MERGE]
         default: MERGE
   schemas:
+    TaskAlgorithmSettings:
+      type: object
+      required: [sortAlgorithm, topNAlgorithm]
+      properties:
+        sortAlgorithm:
+          type: string
+          enum: [MERGE, QUICK, INSERTION]
+          description: Алгоритм GET /tasks при переданном sortBy; изначально MERGE
+          example: MERGE
+        topNAlgorithm:
+          type: string
+          enum: [BST, QUICK, MERGE, INSERTION]
+          description: Алгоритм GET /tasks/top-priority; изначально BST
+          example: BST
     UpdateTagRequest:
       type: object
       additionalProperties: false

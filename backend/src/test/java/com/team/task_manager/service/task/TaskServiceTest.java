@@ -11,6 +11,7 @@ import com.team.task_manager.controller.error.exception.task.*;
 import com.team.task_manager.jooq.generated.enums.TaskMemberRole;
 import com.team.task_manager.jooq.generated.enums.TaskStatus;
 import com.team.task_manager.repository.task.TaskRepository;
+import com.team.task_manager.repository.task.algorithm.entity.TaskAlgorithmSettingsDto;
 import com.team.task_manager.repository.task.entity.TaskDependencyDto;
 import com.team.task_manager.repository.task.entity.TaskDto;
 import com.team.task_manager.repository.task.entity.TaskUpdateDto;
@@ -24,6 +25,8 @@ import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 class TaskServiceTest {
     private static final UserDto ACCESS = new UserDto(
@@ -37,13 +40,17 @@ class TaskServiceTest {
     private final TaskMemberService memberService = mock(TaskMemberService.class);
     private final TaskSorter sorter = spy(new TaskSorter());
     private final UserService userService = mock(UserService.class);
+    private final TaskAlgorithmSettingsService settingsService = mock(
+            TaskAlgorithmSettingsService.class
+    );
     private final TaskService service = new TaskService(
             repository,
             tagService,
             memberService,
             new TaskFilter(),
             sorter,
-            userService
+            userService,
+            settingsService
     );
     private final TaskDto task = new TaskDto(
             20L,
@@ -157,11 +164,21 @@ class TaskServiceTest {
         assertNull(result.executionTimeMs());
         verify(repository).findAllByUserId(10L);
         verify(repository, never()).findAll();
+        verifyNoInteractions(settingsService);
     }
 
-    // Проверяет применение фильтра и сортировки к задачам пользователя
-    @Test
-    void filtersAndSortsUserTasks() {
+    // Проверяет применение фильтра и заданного администратором алгоритма сортировки
+    @ParameterizedTest
+    @EnumSource(SortAlgorithm.class)
+    void filtersAndSortsUserTasks(
+            SortAlgorithm algorithm
+    ) {
+        when(settingsService.find()).thenReturn(
+                new TaskAlgorithmSettingsDto(
+                        algorithm,
+                        TopNAlgorithm.BST
+                )
+        );
         TaskDto lowPriority = new TaskDto(
                 21L,
                 10L,
@@ -187,9 +204,19 @@ class TaskServiceTest {
         assertEquals(List.of(task), result.result());
         assertNotNull(result.executionTimeMs());
         assertTrue(result.executionTimeMs() >= 0);
-        verify(sorter).sort(
-                List.of(task), SortAlgorithm.MERGE, TaskSortField.PRIORITY, SortDirection.DESC
+        assertEquals(
+                List.of(task),
+                service.findAll(
+                        ACCESS.id(), new TaskFilterCriteria(
+                                TaskStatus.planned,
+                                5,
+                                null,
+                                null
+                        ), TaskSortField.PRIORITY, SortDirection.DESC
+                )
         );
+        verify(sorter, times(2))
+                .sort(List.of(task), algorithm, TaskSortField.PRIORITY, SortDirection.DESC);
     }
 
     // Проверяет получение задачи по ID с проверкой доступа

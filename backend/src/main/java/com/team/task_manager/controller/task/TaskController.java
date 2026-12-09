@@ -14,7 +14,6 @@ import com.team.task_manager.service.security.entity.AuthenticatedUser;
 import com.team.task_manager.service.task.TaskMemberService;
 import com.team.task_manager.service.task.TaskService;
 import com.team.task_manager.service.task.TaskImportService;
-import com.team.task_manager.service.task.entity.sort.TopNAlgorithm;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -328,7 +327,7 @@ public class TaskController {
             )
             int n
     ) {
-        var tasks = taskService.getTopNPriorityTasks(user.id(), n, TopNAlgorithm.BST);
+        var tasks = taskService.getTopNPriorityTasks(user.id(), n);
         var members = taskMemberService.findAllByTaskIds(
                 tasks.stream()
                         .map(TaskDto::id)

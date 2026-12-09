@@ -14,11 +14,33 @@ Enum task_member_role {
   viewer
 }
 
+Enum user_role {
+  USER
+  ADMIN
+}
+
 Table users {
   id bigint [pk, increment]
   username varchar(50) [not null, unique]
-  password_hash varchar(255) [not null]
+  role user_role [not null, default: 'USER']
   created_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+}
+
+Table user_credentials {
+  user_id bigint [pk]
+  password_hash varchar(255) [not null]
+}
+
+Table task_algorithm_settings {
+  id smallint [pk, default: 1]
+  sort_algorithm varchar(16) [not null, note: 'QUICK, MERGE или INSERTION']
+  top_n_algorithm varchar(16) [not null, note: 'BST, QUICK, MERGE или INSERTION']
+
+  checks {
+    `id = 1` [name: 'chk_task_algorithm_settings_singleton']
+    `sort_algorithm IN ('QUICK', 'MERGE', 'INSERTION')` [name: 'chk_task_sort_algorithm']
+    `top_n_algorithm IN ('BST', 'QUICK', 'MERGE', 'INSERTION')` [name: 'chk_task_top_n_algorithm']
+  }
 }
 
 Table tasks {
@@ -85,6 +107,9 @@ Table task_dependencies {
     `task_id <> depends_on_task_id` [name: 'chk_task_dependencies_not_self']
   }
 }
+
+Ref fk_user_credentials_user:
+  user_credentials.user_id - users.id [delete: cascade]
 
 Ref fk_tasks_created_by_user:
   tasks.created_by_user_id > users.id [delete: restrict]
