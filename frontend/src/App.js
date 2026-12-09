@@ -372,12 +372,19 @@ function TaskForm({ task, onSave, onCancel, tags = [], directory, user, allTasks
   const [selectedTags, setSelectedTags] = useState((task?.tags || []).map(tag => tag.id));
   const [newTags, setNewTags] = useState([]);
   const [tagName, setTagName] = useState('');
-  const tagChoices = [...new Map([...tags, ...(task?.tags || [])].map(tag => [tag.id, tag])).values()];
+  const assignableTagIds = new Set(tags.map(tag => tag.id));
+  // Чужие теги могут уже находиться на совместной задаче, хотя их нет в ASSIGNABLE.
+  const attachedOnlyTags = (task?.tags || []).filter(tag => !assignableTagIds.has(tag.id));
+  function toggleTag(id, checked) {
+    setSelectedTags(ids => checked ? [...new Set([...ids, id])] : ids.filter(value => value !== id));
+  }
   function queueTag() {
     const name = tagName.trim();
     if (!name) return;
-    const existing = tags.find(tag => tag.name.toLocaleLowerCase('ru') === name.toLocaleLowerCase('ru'));
-    if (existing) setSelectedTags(ids => [...new Set([...ids, existing.id])]);
+    const sameName = tag => tag.name.toLocaleLowerCase('ru') === name.toLocaleLowerCase('ru');
+    // Повторный ввод уже прикреплённого тега не должен создавать его копию.
+    const existing = (task?.tags || []).find(sameName) || tags.find(sameName);
+    if (existing) toggleTag(existing.id, true);
     else if (!newTags.some(tag => tag.toLocaleLowerCase('ru') === name.toLocaleLowerCase('ru'))) setNewTags(items => [...items, name]);
     setTagName('');
   }
@@ -439,7 +446,15 @@ function TaskForm({ task, onSave, onCancel, tags = [], directory, user, allTasks
           {(task?.members || []).map(member => <div className="row" key={member.userId}><span className="record-name">{member.username}</span><span className="task-role">{roleLabels[member.role]}</span></div>)}</>}
       </fieldset>
       <fieldset className="stack form-options"><legend>Теги</legend>
-        {tagChoices.length > 0 && <div className="choice-list">{tagChoices.map(tag => <label className="check-option" key={tag.id}><input type="checkbox" checked={selectedTags.includes(tag.id)} onChange={event => setSelectedTags(ids => event.target.checked ? [...ids, tag.id] : ids.filter(id => id !== tag.id))} />{tag.name}</label>)}</div>}
+        {tags.length > 0 && <div className="stack" role="group" aria-label="Доступные для назначения теги">
+          {attachedOnlyTags.length > 0 && <strong>Доступные для назначения</strong>}
+          <div className="choice-list">{tags.map(tag => <label className="check-option" key={tag.id}><input type="checkbox" checked={selectedTags.includes(tag.id)} onChange={event => toggleTag(tag.id, event.target.checked)} />{tag.name}</label>)}</div>
+        </div>}
+        {attachedOnlyTags.length > 0 && <div className="stack" role="group" aria-label="Уже назначенные теги вне доступного списка">
+          <strong>Уже назначенные теги</strong>
+          <small>Эти теги отсутствуют в списке доступных для назначения. Их можно оставить или убрать из задачи. После сохранения повторное назначение может быть недоступно.</small>
+          <div className="choice-list">{attachedOnlyTags.map(tag => <label className="check-option" key={tag.id}><input type="checkbox" checked={selectedTags.includes(tag.id)} onChange={event => toggleTag(tag.id, event.target.checked)} />{tag.name}</label>)}</div>
+        </div>}
         <div className="row">{newTags.map(name => <span className="tag" key={name}>{name}<button type="button" className="secondary" aria-label={'Убрать новый тег ' + name} onClick={() => setNewTags(items => items.filter(item => item !== name))}>×</button></span>)}</div>
         <label>Свой тег<input value={tagName} maxLength={50} onChange={event => setTagName(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); queueTag(); } }} /></label><button type="button" className="secondary" disabled={!tagName.trim() || busy} onClick={queueTag}>Добавить тег в задачу</button>
       </fieldset>
@@ -1134,6 +1149,9 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
     if (problems.length) setError('Основные данные сохранены. Не все операции выполнены: ' + problems.join(' · ') + '. Откройте задачу снова для исправления.');
   }
 
+  const assignableIds = new Set(assignableTags.map(tag => tag.id));
+  const filterAssignableTags = visibleTags.filter(tag => assignableIds.has(tag.id));
+  const filterSharedTags = visibleTags.filter(tag => !assignableIds.has(tag.id));
   return <main className="workspace stack">
     <header className="row heading"><strong>Taskflow</strong><span>{user.username}</span><button className="secondary" onClick={onLogout}>Выйти</button></header>
     {(allTasks.length > 0 || tab !== 'tasks') && <nav aria-label="Разделы" className="row">{Object.entries({ tasks: 'Задачи', plan: 'Рекомендуемый порядок', top: 'Высший приоритет', stats: 'Статистика', tags: 'Теги' }).map(([key, title]) =>
@@ -1185,7 +1203,12 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
                   {Array.from({ length: 11 }, (_, n) => <option key={n} value={n}>{n}</option>)}
                 </select>
               </label>
-              <label>Тег<select value={tagFilter} onChange={event => setTagFilter(event.target.value)}><option value="">Все теги</option>{tagFilter && !visibleTags.some(tag => String(tag.id) === tagFilter) && <option value={tagFilter}>Выбранный тег (недоступен)</option>}{visibleTags.map(tag => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</select></label>
+              <label>Тег<select value={tagFilter} onChange={event => setTagFilter(event.target.value)}>
+                <option value="">Все теги</option>
+                {tagFilter && !visibleTags.some(tag => String(tag.id) === tagFilter) && <option value={tagFilter}>Выбранный тег (недоступен)</option>}
+                {filterAssignableTags.length > 0 && <optgroup label="Доступные для назначения">{filterAssignableTags.map(tag => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</optgroup>}
+                {filterSharedTags.length > 0 && <optgroup label="Теги совместных задач">{filterSharedTags.map(tag => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</optgroup>}
+              </select></label>
               <label>Срок от<input type="date" value={deadlineFrom} onChange={event => setDeadlineFrom(event.target.value)} /></label>
               <label>Срок до<input type="date" value={deadlineTo} onChange={event => setDeadlineTo(event.target.value)} /></label>
             </div>
