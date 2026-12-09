@@ -31,17 +31,19 @@ function BrandLogo() {
 }
 
 // Запросы идут через локальный прокси. Cookie позволяет серверу узнать пользователя.
-async function api(path, method = 'GET', data) {
+async function api(path, method = 'GET', data, signal) {
   const isFile = data instanceof FormData;
   let response;
   try {
     response = await fetch(path, {
       method,
+      signal,
       credentials: 'same-origin',
       headers: { Accept: 'application/json', ...(data && !isFile ? { 'Content-Type': 'application/json' } : {}) },
       body: isFile ? data : JSON.stringify(data),
     });
-  } catch {
+  } catch (err) {
+    if (err.name === 'AbortError') throw err;
     throw new Error('Нет соединения с сервером. Проверь запуск бэкенда.');
   }
   const raw = await response.text();
@@ -58,8 +60,8 @@ async function api(path, method = 'GET', data) {
   return result;
 }
 
-async function fetchTaskList(path) {
-  const response = await api(path);
+async function fetchTaskList(path, signal) {
+  const response = await api(path, 'GET', undefined, signal);
   if (Array.isArray(response)) return { tasks: response, executionTimeMs: null };
   if (!Array.isArray(response?.result)) {
     throw new Error('Сервер вернул список задач в неожиданном формате.');
@@ -268,9 +270,10 @@ function TaskDescription({ taskId, children, revision = 0 }) {
     if (!open) return;
     setResult(null); setError('');
     let active = true;
-    api('/tasks/' + taskId).then(data => { if (active) setResult(data); })
+    const controller = new AbortController();
+    api('/tasks/' + taskId, 'GET', undefined, controller.signal).then(data => { if (active) setResult(data); })
       .catch(err => { if (active) setError(err.message); });
-    return () => { active = false; };
+    return () => { active = false; controller.abort(); };
   }, [open, taskId, attempt, revision]);
   function toggle() {
     setResult(null); setError(''); setOpen(value => !value);
@@ -393,14 +396,15 @@ function Insights({ tab, adminUserId, allTasks, listReady, listError }) {
   const excluded = requested.filter(task => !returnedIds.has(task.id));
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
     setResult(null);
     setError('');
-    const request = tab === 'stats' ? api('/statistics/task') : fetchTaskList(tab === 'plan'
+    const request = tab === 'stats' ? api('/statistics/task', 'GET', undefined, controller.signal) : fetchTaskList(tab === 'plan'
       ? recommendedPath(selection)
-      : topPriorityPath(count, adminUserId, algorithm));
+      : topPriorityPath(count, adminUserId, algorithm), controller.signal);
     request.then(data => { if (active) setResult(data); })
       .catch(err => { if (active) setError(err.message); });
-    return () => { active = false; };
+    return () => { active = false; controller.abort(); };
   }, [tab, algorithm, count, adminUserId, selection, revision]);
   return <section className="panel stack">
     <h1>{tab === 'plan' ? 'Рекомендуемый порядок' : tab === 'top' ? 'Высший приоритет' : 'Статистика'}</h1>
@@ -558,6 +562,8 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
   const [editor, setEditor] = useState(null);
   const [descriptionRevision, setDescriptionRevision] = useState(0);
   const [query, setQuery] = useState('');
+  const [listLoading, setListLoading] = useState(true);
+  const loadController = useRef(null);
   const [status, setStatus] = useState('');
   const [priority, setPriority] = useState('');
   const [deadlineFrom, setDeadlineFrom] = useState('');
@@ -576,7 +582,11 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
   const invalidDateRange = Boolean(deadlineFrom && deadlineTo && deadlineFrom > deadlineTo);
 
   const load = useCallback(async () => {
+    loadController.current?.abort();
+    const controller = new AbortController();
+    loadController.current = controller;
     const request = ++requestNumber.current;
+    setListLoading(true);
     setTimings(null);
     const params = new URLSearchParams();
     if (status) params.set('status', status);
@@ -595,9 +605,9 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
     }
     const name = query.trim();
     const requests = [
-      fetchTaskList('/tasks'),
-      params.size ? fetchTaskList(taskListPath(params, adminUserId, serverSortFields.has(sort) ? sortAlgorithm : null)) : null,
-      name ? fetchTaskList('/tasks/search?' + new URLSearchParams({ name })) : null,
+      fetchTaskList('/tasks', controller.signal),
+      params.size ? fetchTaskList(taskListPath(params, adminUserId, serverSortFields.has(sort) ? sortAlgorithm : null), controller.signal) : null,
+      name ? fetchTaskList('/tasks/search?' + new URLSearchParams({ name }), controller.signal) : null,
     ];
     try {
       const [all, filtered, matches] = await Promise.all(requests);
@@ -611,15 +621,19 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
       setTasks(sortClientTasks(visible, sort, direction));
       setTimings({ listLabel, list: list.executionTimeMs, search: matches?.executionTimeMs });
     } catch (err) {
-      if (request === requestNumber.current) throw err;
-    }
+      if (err.name !== 'AbortError' && request === requestNumber.current) throw err;
+    } finally { if (request === requestNumber.current) setListLoading(false); }
   }, [status, tagFilter, priority, deadlineFrom, deadlineTo, invalidDateRange, sort, direction, sortAlgorithm, query, adminUserId]);
 
   useEffect(() => {
     // Справочник тегов загружается целиком, независимо от фильтров задач.
     api('/tags').then(setTags).catch(err => setError(err.message));
   }, []);
-  useEffect(() => { load().catch(err => setError(err.message)); }, [load]);
+  useEffect(() => {
+    setListLoading(true);
+    const timer = setTimeout(() => { setError(''); load().catch(err => setError(err.message)); }, query.trim() ? 250 : 0);
+    return () => { clearTimeout(timer); loadController.current?.abort(); requestNumber.current += 1; };
+  }, [load, query, tab]);
 
   useEffect(() => {
     if (!statusFeedback?.success) return undefined;
@@ -789,8 +803,8 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
     {(allTasks.length > 0 || tab !== 'tasks') && <nav aria-label="Разделы" className="row">{Object.entries({ tasks: 'Задачи', plan: 'Рекомендуемый порядок', top: 'Высший приоритет', stats: 'Статистика', tags: 'Теги' }).map(([key, title]) =>
       <button key={key} aria-pressed={tab === key} className={tab === key ? '' : 'secondary'} onClick={() => onTabChange(key)}>{title}</button>)}</nav>}
     {error && !details && <p role="alert">{error}</p>}
-    {routeTaskId ? (details ? <TaskDetails task={details} onClose={closeDetails}/> : <section className="panel stack"><p role={error ? 'alert' : 'status'}>{error || 'Загружаю задачу…'}</p><button className="secondary" onClick={closeDetails}>К списку задач</button></section>) : tab === 'tags' ? <TagManager onChanged={async () => { setTags(await api('/tags')); await load(); }} /> : tab !== 'tasks' ? <Insights key={tab} tab={tab} adminUserId={adminUserId} allTasks={allTasks} listReady={listReady} /> : <>
-      {!listReady ? <p role="status">Загружаю задачи…</p> : !allTasks.length ? <section className="panel empty-tasks">
+    {routeTaskId ? (details ? <TaskDetails task={details} onClose={closeDetails}/> : <section className="panel stack"><p role={error ? 'alert' : 'status'}>{error || 'Загружаю задачу…'}</p><button className="secondary" onClick={closeDetails}>К списку задач</button></section>) : tab === 'tags' ? <TagManager onChanged={async () => { setTags(await api('/tags')); await load(); }} /> : tab !== 'tasks' ? <Insights key={tab} tab={tab} adminUserId={adminUserId} allTasks={allTasks} listReady={listReady} listError={!listReady ? error : null} /> : <>
+      {!listReady ? (error ? <button className="secondary" onClick={() => load().catch(err => setError(err.message))}>Повторить загрузку</button> : <p role="status">Загружаю задачи…</p>) : !allTasks.length ? <section className="panel empty-tasks">
         <svg className="empty-icon" viewBox="0 0 80 80" aria-hidden="true"><rect x="16" y="12" width="48" height="60" rx="8" fill="none" stroke="currentColor" strokeWidth="3"/><rect x="29" y="7" width="22" height="12" rx="4" fill="currentColor"/><path d="M25 33h6m6 0h18M25 45h6m6 0h18M25 57h6m6 0h18" stroke="currentColor" strokeWidth="3" strokeLinecap="round"/><circle cx="63" cy="62" r="12" fill="currentColor"/><path d="M57 62h12m-6-6v12" stroke="white" strokeWidth="2"/></svg>
         <h1>У вас пока нет задач</h1><p>Создайте свою первую задачу или загрузите существующие задачи из файла, чтобы начать работу.</p>
         <div className="row empty-actions"><button onClick={() => setEditor({ task: null })}>+ Добавить задачу</button><label className="import-action">Загрузить CSV / JSON<input type="file" accept=".csv,.json" disabled={busy} onChange={event => { const file = event.target.files[0]; if (file) { const data = new FormData(); data.append('file', file); mutate('/tasks/import', 'POST', data); } event.target.value = ''; }} /></label></div>
@@ -817,7 +831,8 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
           <section className="task-tool" aria-labelledby="search-heading">
             <h2 id="search-heading">Поиск</h2>
             <input type="search" aria-label="Поиск по названию" placeholder="Название задачи"
-              value={query} onChange={event => setQuery(event.target.value)} />
+              value={query} onChange={event => { if (event.target.value === query) return; loadController.current?.abort(); requestNumber.current += 1; setListLoading(true); setQuery(event.target.value); }} />
+            {listLoading && <small role="status">Поиск и загрузка…</small>}
           </section>
           <section className="task-tool" aria-labelledby="filters-heading">
             <h2 id="filters-heading">Фильтрация</h2>
@@ -866,7 +881,8 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
         </div>}
       </section>}
       {editor && <TaskForm key={editor.task?.id || 'new'} task={editor.task} tags={tags} directory={directory} user={user} allTasks={allTasks} onSave={save} onCancel={() => setEditor(null)} />}
-      {listReady && allTasks.length > 0 && !tasks.length && <p className="panel">По выбранным условиям задачи не найдены.</p>}
+      {listReady && !listLoading && allTasks.length > 0 && !tasks.length && <p className="panel">По выбранным условиям задачи не найдены.</p>}
+      <div className="task-results stack" aria-busy={listLoading}>
       {tasks.map(task => {
         const expanded = details?.id === task.id;
         const role = expanded ? details.members.find(member => member.userId === user.id)?.role : taskRoles[task.id];
@@ -898,7 +914,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
           {checkingPermission === task.id && <p role="status">Проверяю права…</p>}
           {permissionFeedback?.id === task.id && <p role="alert">{permissionFeedback.message}</p>}
         </article>;
-      })}
+      })}</div>
     </>}
     {deleteTask && <ConfirmDialog title="Удаление задачи" message={'Удалить задачу «' + deleteTask.name + '»? Это действие нельзя отменить.'} onClose={() => setDeleteTask(null)} onConfirm={async () => { await api('/tasks/' + deleteTask.id, 'DELETE'); if (details?.id === deleteTask.id) closeDetails(); load().catch(err => setError(err.message)); }} />}
     {linkTask && <LinkDialog task={linkTask} allTasks={allTasks} user={user}
