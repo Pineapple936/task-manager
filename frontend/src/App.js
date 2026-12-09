@@ -475,43 +475,43 @@ function TaskDescription({ taskId, children, revision = 0 }) {
   </div>;
 }
 
-function BlockedIndicator({ task }) {
-  const unfinished = (task.dependencies || []).filter(dep => dep.status !== 'completed');
-  if (task.status === 'completed' || !unfinished.length) return null;
-  const message = 'Сначала выполнить: ' + unfinished.map(dep => dep.name).join(', ');
-  return <span className="blocked-indicator"><span className="blocked-trigger" tabIndex={0} role="img" aria-label={message}>!</span><span className="blocked-tooltip" role="tooltip">{message}</span></span>;
-}
-
 function TaskLinkSummary({ task, allTasks }) {
   const {before, after} = directLinks(task, allTasks);
   if (!before.length && !after.length) return null;
+  const render = items => <ul className="record-list">{items.map(item => <li key={item.id} className="row"><span className="record-name">{item.name}</span><TaskStatus status={item.status}/></li>)}</ul>;
   return <section className="task-link-summary" aria-label="Связанные задачи">
-    {before.length > 0 && <div><strong>Сначала выполнить</strong><ul>{before.map(item => <li key={item.id}>{item.name}</li>)}</ul></div>}
-    {after.length > 0 && <div><strong>После этой задачи</strong><ul>{after.map(item => <li key={item.id}>{item.name}</li>)}</ul></div>}
+    <div><strong>Выполнить до этой задачи</strong>{before.length ? render(before) : <small>Нет предшествующих задач.</small>}</div>
+    <div><strong>Выполнить после этой задачи</strong>{after.length ? render(after) : <small>Нет последующих доступных задач.</small>}</div>
   </section>;
 }
 
-function TaskRanking({ tasks, isPlan, onStatusChange, statusBusy, taskRoles, isAdmin }) {
+function TaskLinkDisclosure({ task, allTasks = [] }) {
+  const [open, setOpen] = useState(false);
+  const {before, after} = directLinks(task, allTasks);
+  if (!before.length && !after.length) return null;
+  const blocked = task.status !== 'completed' && before.some(dep => dep.status !== 'completed');
+  return <div className="task-links-disclosure stack">
+    <button type="button" className="secondary task-links-toggle" aria-expanded={open} onClick={() => setOpen(value => !value)}>
+      <span className={blocked ? 'blocked-trigger' : 'task-links-symbol'} aria-hidden="true">{blocked ? '!' : '↗'}</span>
+      {open ? 'Свернуть связи' : 'Связи задач'} <span aria-hidden="true">{open ? '⌃' : '⌄'}</span>
+    </button>
+    {open && <TaskLinkSummary task={task} allTasks={allTasks}/>}
+  </div>;
+}
+
+function TaskRanking({ tasks, allTasks, onStatusChange, statusBusy, taskRoles, isAdmin }) {
   if (!tasks.length) return <p className="insight-empty">Задач пока нет.</p>;
   return <ol className="ranking-list" role="list">
     {tasks.map((task, index) => <li key={task.id}>
       <span className="ranking-position" aria-hidden="true">{index + 1}</span>
       <div className="ranking-task">
-        <div className="row"><h2 className="task-name">{task.name}</h2><BlockedIndicator task={task}/></div>
+        <div className="row"><h2 className="task-name">{task.name}</h2></div>
         <div className="row">
           <TaskStatusPicker task={task} onChange={onStatusChange} disabled={statusBusy} readOnly={!isAdmin && taskRoles[task.id] === 'viewer'}/>
           <span className="task-role">Приоритет {task.priority}</span>
         </div>
         <TaskDescription taskId={task.id}/>
-        {isPlan && task.dependencies.length > 0 && <div className="ranking-dependencies">
-          <h3>Сначала выполнить</h3>
-          <ul className="record-list" role="list">
-            {task.dependencies.map(dep => <li className="row" key={dep.id}>
-              <span className="record-name">{dep.name}</span>
-              <TaskStatus status={dep.status} />
-            </li>)}
-          </ul>
-        </div>}
+        <TaskLinkDisclosure task={task} allTasks={allTasks}/>
       </div>
     </li>)}
   </ol>;
@@ -598,8 +598,8 @@ function Insights({ tab, adminUserId, allTasks, listReady, listError, onStatusCh
       : <>
         <ExecutionTime label={tab === 'plan' ? 'Расчёт порядка' : 'Подбор задач'} value={result.executionTimeMs} />
         {tab === 'plan' && <div className="row heading"><h2>{selection === null ? 'Порядок всех задач' : 'Порядок выбранных задач'}</h2><span className="task-role">В результате: {result.tasks.length}{listReady ? ' из ' + requested.length : ''}</span></div>}
-        <TaskRanking tasks={result.tasks} isPlan={tab === 'plan'} onStatusChange={onStatusChange} statusBusy={statusBusy} taskRoles={taskRoles} isAdmin={adminUserId != null}/>
-        {tab === 'plan' && listReady && excluded.length > 0 && <section className="box stack"><h3>Не вошли в рекомендуемый порядок ({excluded.length})</h3><p>Сервер исключил эти задачи из расчёта. Обычно это происходит, когда незавершённая предшествующая задача не включена в выбор или недоступна.</p><ul className="record-list">{excluded.map(task => <li key={task.id} className="row"><span className="record-name">{task.name}</span><BlockedIndicator task={task}/><TaskDescription taskId={task.id}/></li>)}</ul></section>}
+        <TaskRanking tasks={result.tasks} allTasks={allTasks} onStatusChange={onStatusChange} statusBusy={statusBusy} taskRoles={taskRoles} isAdmin={adminUserId != null}/>
+        {tab === 'plan' && listReady && excluded.length > 0 && <section className="box stack"><h3>Не вошли в рекомендуемый порядок ({excluded.length})</h3><p>Сервер исключил эти задачи из расчёта. Обычно это происходит, когда незавершённая предшествующая задача не включена в выбор или недоступна.</p><ul className="record-list">{excluded.map(task => <li key={task.id} className="row"><span className="record-name">{task.name}</span><TaskDescription taskId={task.id}/><TaskLinkDisclosure task={task} allTasks={allTasks}/></li>)}</ul></section>}
       </>}
   </section>;
 }
@@ -1118,7 +1118,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
         const role = expanded ? details.members.find(member => member.userId === user.id)?.role : taskRoles[task.id];
         return <article className="panel stack task-card" key={task.id}>
           <div className="row task-card-heading">
-            <h2 className="task-name">{task.name}</h2><BlockedIndicator task={task}/>
+            <h2 className="task-name">{task.name}</h2>
             {roleLabels[role] && <span className="task-role">Твоя роль: {roleLabels[role]}</span>}
           </div>
           <div className="row task-card-meta">
@@ -1131,7 +1131,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
           </div>
 
           {task.tags.length > 0 && <div className="row task-card-tags">{task.tags.map(tag => <span className="tag" key={tag.id}>{tag.name}</span>)}</div>}
-          <TaskLinkSummary task={task} allTasks={allTasks}/>
+          <TaskLinkDisclosure task={task} allTasks={allTasks}/>
           <TaskDescription taskId={task.id} revision={descriptionRevision}>
             {(user.role === 'ADMIN' || role !== 'viewer') && <><button type="button" className="secondary link-action" disabled={busy || checkingPermission !== null}
               onClick={() => runCardAction(task, 'link')}>↗ Связать</button>
