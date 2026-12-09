@@ -399,3 +399,11 @@ button.read-action { color: #652143; }
 .priority-legend strong { margin-left:auto; }
 
 
+
+.import-control { display:grid; gap:5px; max-width:100%; }
+.import-control p { text-align:left; font-size:.9rem; }
+.import-error { white-space:pre-wrap; overflow-wrap:anywhere; }
+
+
+
+.import-notice { padding: 10px 14px; border: 1px solid #9dbba8; background: #eaf6ed; border-radius: 10px; justify-content: space-between; }

@@ -539,6 +539,31 @@ function TagManager({ onChanged }) {
   </section>;
 }
 
+function ImportTasks({ onImported, compact = false }) {
+  const [file,setFile] = useState(null);
+  const [busy,setBusy] = useState(false);
+  const [error,setError] = useState('');
+  const inputRef = useRef(null);
+  const dialogRef = useRef(null);
+  useEffect(() => { if (!file) return; const dialog=dialogRef.current; dialog.showModal(); return () => dialog.close(); }, [file]);
+  function select(event) {
+    const chosen=event.target.files?.[0]; event.target.value=''; if (!chosen) return;
+    setError('');
+    if (!/\.(csv|json)$/i.test(chosen.name)) { setError('Поддерживаются только файлы CSV и JSON.'); return; }
+    if (!chosen.size) {setError('Файл не должен быть пустым.');return;}
+    setFile(chosen);
+  }
+  async function submit() {
+    setBusy(true);setError('');
+    try {const data=new FormData();data.append('file',file);await api('/tasks/import','POST',data);setFile(null);try {await onImported();} catch(err){setError('Импорт выполнен, но обновить список не удалось: '+err.message);}}
+    catch(err){setError(err.message);}finally{setBusy(false);}
+  }
+  return <div className={'import-control'+(compact?' compact':'')}><input ref={inputRef} type="file" accept=".csv,.json" onChange={select} hidden/><button type="button" className="secondary" disabled={busy} onClick={() => inputRef.current?.click()}>Загрузить CSV / JSON</button>
+    {!file && error && <p role="alert">{error}</p>}
+    {file && <dialog ref={dialogRef} className="panel link-dialog" aria-labelledby="import-title" onCancel={e=>{e.preventDefault();if(!busy)setFile(null);}}><div className="stack"><h2 id="import-title">Импорт задач</h2><p>Файл: <strong>{file.name}</strong></p><p>CSV: name, description, priority, deadline. JSON: массив объектов с теми же полями. Даты — ISO 8601 с часовым поясом.</p>{error&&<p role="alert" className="import-error">{error}</p>}<div className="row"><button disabled={busy} onClick={submit}>{busy?'Загружаю…':'Импортировать'}</button><button className="secondary" disabled={busy} onClick={()=>setFile(null)}>Отмена</button></div></div></dialog>}
+  </div>;
+}
+
 function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute }) {
   const adminUserId = user.role === 'ADMIN' ? user.id : null;
   const [tasks, setTasks] = useState([]);
@@ -569,6 +594,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [statusFeedback, setStatusFeedback] = useState(null);
+  const [importNotice, setImportNotice] = useState('');
   const [taskRoles, setTaskRoles] = useState({});
   const [permissionFeedback, setPermissionFeedback] = useState(null);
   const [checkingPermission, setCheckingPermission] = useState(null);
@@ -663,18 +689,10 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
     return () => { active = false; };
   }, [visibleTaskIds, user.id]);
 
-  // После изменения заново читаем список и карточку с сервера.
-  async function mutate(path, method, data) {
-    detailRequest.current += 1;
-    setBusy(true);
-    setError('');
-    try {
-      await api(path, method, data);
-      if (details && !(method === 'DELETE' && path === '/tasks/' + details.id)) {
-        setDetails(await api('/tasks/' + details.id));
-      } else if (details) setDetails(null);
-      await load();
-    } catch (err) { setError(err.message); }
+  async function refreshImported() {
+    setBusy(true); setImportNotice('Задачи успешно загружены.');
+    try { await load(); setTags(await api('/tags')); }
+    catch (err) { setError('Импорт выполнен, но обновить данные не удалось: ' + err.message); }
     finally { setBusy(false); }
   }
 
@@ -797,27 +815,17 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
     {(allTasks.length > 0 || tab !== 'tasks') && <nav aria-label="Разделы" className="row">{Object.entries({ tasks: 'Задачи', plan: 'Рекомендуемый порядок', top: 'Высший приоритет', stats: 'Статистика', tags: 'Теги' }).map(([key, title]) =>
       <button key={key} aria-pressed={tab === key} className={tab === key ? '' : 'secondary'} onClick={() => onTabChange(key)}>{title}</button>)}</nav>}
     {error && !details && <p role="alert">{error}</p>}
+    {importNotice && <div className="row import-notice" role="status"><span>{importNotice}</span><button type="button" className="secondary" onClick={() => setImportNotice('')}>Закрыть</button></div>}
     {routeTaskId ? (details ? <TaskDetails task={details} onClose={closeDetails}/> : <section className="panel stack"><p role={error ? 'alert' : 'status'}>{error || 'Загружаю задачу…'}</p><button className="secondary" onClick={closeDetails}>К списку задач</button></section>) : tab === 'tags' ? <TagManager onChanged={async () => { setTags(await api('/tags')); await load(); }} /> : tab !== 'tasks' ? <Insights key={tab} tab={tab} adminUserId={adminUserId} allTasks={allTasks} listReady={listReady} listError={!listReady ? error : null} /> : <>
       {!listReady ? (error ? <button className="secondary" onClick={() => load().catch(err => setError(err.message))}>Повторить загрузку</button> : <p role="status">Загружаю задачи…</p>) : !allTasks.length ? <section className="panel empty-tasks">
         <svg className="empty-icon" viewBox="0 0 80 80" aria-hidden="true"><rect x="16" y="12" width="48" height="60" rx="8" fill="none" stroke="currentColor" strokeWidth="3"/><rect x="29" y="7" width="22" height="12" rx="4" fill="currentColor"/><path d="M25 33h6m6 0h18M25 45h6m6 0h18M25 57h6m6 0h18" stroke="currentColor" strokeWidth="3" strokeLinecap="round"/><circle cx="63" cy="62" r="12" fill="currentColor"/><path d="M57 62h12m-6-6v12" stroke="white" strokeWidth="2"/></svg>
         <h1>У вас пока нет задач</h1><p>Создайте свою первую задачу или загрузите существующие задачи из файла, чтобы начать работу.</p>
-        <div className="row empty-actions"><button onClick={() => setEditor({ task: null })}>+ Добавить задачу</button><label className="import-action">Загрузить CSV / JSON<input type="file" accept=".csv,.json" disabled={busy} onChange={event => { const file = event.target.files[0]; if (file) { const data = new FormData(); data.append('file', file); mutate('/tasks/import', 'POST', data); } event.target.value = ''; }} /></label></div>
+        <div className="row empty-actions"><button onClick={() => setEditor({ task: null })}>+ Добавить задачу</button><ImportTasks onImported={refreshImported} /></div>
       </section> : <section className="panel task-tools" aria-labelledby="tasks-heading">
         <div className="row heading task-tools-header">
           <h1 id="tasks-heading">Задачи</h1>
           <div className="row task-tools-actions">
-            <label className="import-action">
-              Импорт CSV / JSON
-              <input type="file" accept=".csv,.json" disabled={busy} onChange={event => {
-                const file = event.target.files[0];
-                if (file) {
-                  const data = new FormData();
-                  data.append('file', file);
-                  mutate('/tasks/import', 'POST', data);
-                }
-                event.target.value = '';
-              }} />
-            </label>
+            <ImportTasks onImported={refreshImported} compact />
             <button type="button" onClick={() => setEditor({ task: null })}>+ Новая задача</button>
           </div>
         </div>
