@@ -13,6 +13,9 @@ import com.team.task_manager.repository.task.entity.TaskDto;
 import com.team.task_manager.repository.task.entity.TaskUpdateDto;
 import java.time.OffsetDateTime;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.openapitools.jackson.nullable.JsonNullable;
 
 class TaskMapperTest {
@@ -150,9 +153,14 @@ class TaskMapperTest {
         );
     }
 
-    // Проверяет перенос простых тегов в ответы задачи и списка
-    @Test
-    void mapsTaskTagsToApiResponse() {
+    // Проверяет владельца своего, чужого и общего тега в подробностях и списке
+    // задач
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(longs = {2, 3})
+    void mapsTaskTagsToApiResponse(
+            Long ownerUserId
+    ) {
         TaskDto task = new TaskDto(
                 1L,
                 2L,
@@ -168,12 +176,19 @@ class TaskMapperTest {
                 java.util.List.of(
                         new TagDto(
                                 4L,
-                                "Важное"
+                                "Важное",
+                                ownerUserId
                         )
                 )
         );
 
         var response = mapper.toDetailsResponse(task);
+
+        assertEquals(
+                ownerUserId, response.tags()
+                        .getFirst()
+                        .ownerUserId()
+        );
 
         assertEquals(
                 1, response.tags()

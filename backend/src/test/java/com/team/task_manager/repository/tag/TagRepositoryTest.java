@@ -50,6 +50,7 @@ class TagRepositoryTest {
 
         TagWithOwnerDto saved = tagRepository.findById(tag.id())
                 .orElseThrow();
+        assertEquals(userId, tag.ownerUserId());
         assertEquals("Работа", saved.name());
         assertEquals(userId, saved.ownerUserId());
         for (String duplicate : List.of("Работа", "работа", "  Работа  ")) {
@@ -152,11 +153,13 @@ class TagRepositoryTest {
         List<TagDto> taskTags = List.of(
                 new TagDto(
                         tag.id(),
-                        tag.name()
+                        tag.name(),
+                        null
                 ),
                 new TagDto(
                         personalTag.id(),
-                        personalTag.name()
+                        personalTag.name(),
+                        userId
                 )
         );
         assertTrue(taskRepository.taskTagExists(task.id(), tag.id()));

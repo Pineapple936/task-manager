@@ -1,6 +1,7 @@
 package com.team.task_manager.controller.tag;
 
 import static org.mockito.Mockito.mock;
+import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -66,14 +67,15 @@ class TagControllerTest {
         SecurityContextHolder.clearContext();
     }
 
-    // Проверяет создание тега текущему пользователю и ответ без данных владельца
+    // Проверяет создание тега с ID текущего пользователя без логина владельца
     @Test
     void createsTagForCurrentUser() throws Exception {
         String name = "Т".repeat(50);
         when(service.create(name, 7L)).thenReturn(
                 new TagDto(
                         9L,
-                        name
+                        name,
+                        7L
                 )
         );
 
@@ -84,7 +86,7 @@ class TagControllerTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.id").value(9))
                 .andExpect(jsonPath("$.name").value(name))
-                .andExpect(jsonPath("$.ownerUserId").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.ownerUserId").value(7))
                 .andExpect(jsonPath("$.ownerUsername").doesNotHaveJsonPath());
 
         verify(service).create(name, 7L);
@@ -175,11 +177,12 @@ class TagControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].id").value(1))
                 .andExpect(jsonPath("$[0].name").value("Работа"))
-                .andExpect(jsonPath("$[0].ownerUserId").doesNotExist())
+                .andExpect(jsonPath("$[0].ownerUserId").hasJsonPath())
+                .andExpect(jsonPath("$[0].ownerUserId").value(nullValue()))
                 .andExpect(jsonPath("$[0].ownerUsername").doesNotExist())
                 .andExpect(jsonPath("$[1].id").value(2))
                 .andExpect(jsonPath("$[1].name").value("Учёба"))
-                .andExpect(jsonPath("$[1].ownerUserId").doesNotExist())
+                .andExpect(jsonPath("$[1].ownerUserId").value(7))
                 .andExpect(jsonPath("$[1].ownerUsername").doesNotExist());
 
         verify(service).findAll(7L, TagScope.ASSIGNABLE);
@@ -204,7 +207,7 @@ class TagControllerTest {
                 .andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].id").value(3))
                 .andExpect(jsonPath("$[0].name").value("Совместная работа"))
-                .andExpect(jsonPath("$[0].ownerUserId").doesNotExist())
+                .andExpect(jsonPath("$[0].ownerUserId").value(8))
                 .andExpect(jsonPath("$[0].ownerUsername").doesNotExist());
 
         verify(service).findAll(7L, TagScope.VISIBLE);

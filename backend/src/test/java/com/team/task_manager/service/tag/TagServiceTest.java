@@ -48,7 +48,8 @@ class TagServiceTest {
     void createsPersonalTag() {
         TagDto tag = new TagDto(
                 1L,
-                "Курсовая"
+                "Курсовая",
+                7L
         );
         when(repository.create("Курсовая", 7L)).thenReturn(Optional.of(tag));
 

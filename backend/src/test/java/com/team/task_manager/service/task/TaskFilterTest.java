@@ -72,11 +72,13 @@ class TaskFilterTest {
     void filtersByAnySelectedTagId() {
         TagDto firstTag = new TagDto(
                 1L,
-                "Работа"
+                "Работа",
+                null
         );
         TagDto secondTag = new TagDto(
                 2L,
-                "Работа"
+                "Работа",
+                null
         );
         TaskDto first = planned.withTags(List.of(firstTag, secondTag));
         TaskDto second = completed.withTags(List.of(secondTag));
@@ -192,7 +194,8 @@ class TaskFilterTest {
         );
         TagDto tag = new TagDto(
                 1L,
-                "Курсовая"
+                "Курсовая",
+                null
         );
         TaskDto taggedPlanned = planned.withTags(List.of(tag));
         TaskDto taggedCompleted = completed.withTags(List.of(tag));

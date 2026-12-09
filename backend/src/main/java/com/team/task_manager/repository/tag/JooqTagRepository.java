@@ -28,7 +28,7 @@ public class JooqTagRepository implements TagRepository {
                 .set(TAGS.NAME, name)
                 .set(TAGS.OWNER_USER_ID, ownerUserId)
                 .onConflictDoNothing()
-                .returningResult(TAGS.ID, TAGS.NAME)
+                .returningResult(TAGS.ID, TAGS.NAME, TAGS.OWNER_USER_ID)
                 .fetchOptional(JooqTagRepository::toDto);
     }
 
@@ -126,7 +126,8 @@ public class JooqTagRepository implements TagRepository {
     ) {
         return new TagDto(
                 record.get(TAGS.ID),
-                record.get(TAGS.NAME)
+                record.get(TAGS.NAME),
+                record.get(TAGS.OWNER_USER_ID)
         );
     }
 
