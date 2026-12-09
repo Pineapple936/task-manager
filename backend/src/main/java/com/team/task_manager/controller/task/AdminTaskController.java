@@ -10,6 +10,7 @@ import com.team.task_manager.controller.task.entity.response.TaskListItemRespons
 import com.team.task_manager.repository.task.entity.TaskDto;
 import com.team.task_manager.service.task.TaskMemberService;
 import com.team.task_manager.service.task.TaskService;
+import com.team.task_manager.service.task.TaskImportService;
 import com.team.task_manager.service.security.entity.AuthenticatedUser;
 import com.team.task_manager.service.task.entity.sort.SortAlgorithm;
 import com.team.task_manager.service.task.entity.sort.TopNAlgorithm;
@@ -18,6 +19,7 @@ import jakarta.validation.constraints.Min;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -31,6 +33,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 @RestController
 @RequestMapping("/admin/tasks")
@@ -40,6 +43,19 @@ public class AdminTaskController {
     private final TaskService taskService;
     private final TaskMemberService taskMemberService;
     private final TaskMapper taskMapper;
+    private final TaskImportService taskImportService;
+
+    @PostMapping(
+            value = "/import",
+            consumes = MediaType.MULTIPART_FORM_DATA_VALUE
+    )
+    @ResponseStatus(HttpStatus.CREATED)
+    public void importTasks(
+            @RequestParam("file")
+            MultipartFile file
+    ) {
+        taskImportService.importTasksForUsers(file);
+    }
 
     @GetMapping
     public AlgorithmResponse<List<TaskListItemResponse>> findAll(

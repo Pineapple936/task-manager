@@ -14,8 +14,11 @@ import com.team.task_manager.repository.user.entity.UserRole;
 import com.team.task_manager.service.security.entity.AuthenticatedUser;
 import com.team.task_manager.service.task.TaskMemberService;
 import com.team.task_manager.service.task.TaskService;
-import jakarta.validation.Validation;
-import jakarta.validation.ValidatorFactory;
+import com.team.task_manager.service.task.TaskImportService;
+import com.team.task_manager.service.task.TaskImportValidator;
+import com.team.task_manager.service.task.importer.CsvTaskImporter;
+import com.team.task_manager.service.task.importer.JsonTaskImporter;
+import com.team.task_manager.service.user.UserService;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
@@ -31,29 +34,23 @@ import tools.jackson.databind.json.JsonMapper;
 
 class TaskImportControllerTest {
     private final TaskService taskService = mock(TaskService.class);
-    private ValidatorFactory factory;
     private MockMvc mvc;
 
     @BeforeEach
     void setUp() {
-        factory = Validation.buildDefaultValidatorFactory();
-        var reader = new TaskImportReader(
-                JsonMapper.builder()
-                        .findAndAddModules()
-                        .build(),
-                factory.getValidator()
+        var importService = new TaskImportService(
+                List.of(
+                        new CsvTaskImporter(), new JsonTaskImporter(
+                                JsonMapper.builder()
+                                        .findAndAddModules()
+                                        .build()
+                        )
+                ),
+                new TaskImportValidator(),
+                taskService,
+                mock(UserService.class)
         );
-        mvc = MockMvcBuilders.standaloneSetup(
-                new TaskController(
-                        taskService,
-                        mock(TaskMemberService.class),
-                        new TaskMapper(),
-                        reader
-                )
-        )
-                .setControllerAdvice(new GlobalExceptionHandler())
-                .setCustomArgumentResolvers(new AuthenticationPrincipalArgumentResolver())
-                .build();
+        mvc = createMvc(importService);
         SecurityContextHolder.getContext()
                 .setAuthentication(
                         UsernamePasswordAuthenticationToken.authenticated(
@@ -69,21 +66,28 @@ class TaskImportControllerTest {
     @AfterEach
     void tearDown() {
         SecurityContextHolder.clearContext();
-        factory.close();
     }
 
     // Проверяет ответ 201 без тела при импорте JSON и CSV
     @Test
     void returnsCreatedWithoutBodyForBothFormats() throws Exception {
         mvc.perform(
-                multipart("/tasks/import")
-                        .file(file("tasks.json", "[{\"name\":\"A\",\"priority\":1}]"))
+                multipart("/tasks/import").file(
+                        file(
+                                "tasks.json",
+                                "[{\"name\":\"A\",\"description\":null,\"priority\":1,\"deadline\":null,\"estimatedDurationMinutes\":null}]"
+                        )
+                )
         )
                 .andExpect(status().isCreated())
                 .andExpect(content().string(""));
         mvc.perform(
-                multipart("/tasks/import")
-                        .file(file("tasks.csv", "name,description,priority,deadline\nA,,1,"))
+                multipart("/tasks/import").file(
+                        file(
+                                "tasks.csv",
+                                "name,description,priority,deadline,estimatedDurationMinutes\nA,,1,,"
+                        )
+                )
         )
                 .andExpect(status().isCreated())
                 .andExpect(content().string(""));
@@ -100,9 +104,17 @@ class TaskImportControllerTest {
     // Проверяет отказ от всего импорта при ошибке в одной задаче
     @Test
     void returnsRecordErrorsAndDoesNotSaveValidTasksEither() throws Exception {
-        mvc.perform(multipart("/tasks/import").file(file("tasks.json", """
-                [{"name":"Верная","priority":1},{"name":"","priority":1}]
-                """)))
+        mvc.perform(
+                multipart("/tasks/import").file(
+                        file(
+                                "tasks.json",
+                                """
+                                        [{"name":"Верная","description":null,"priority":1,"deadline":null,"estimatedDurationMinutes":null},
+                                         {"name":"","description":null,"priority":1,"deadline":null,"estimatedDurationMinutes":null}]
+                                        """
+                        )
+                )
+        )
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").value("IMPORT_VALIDATION_ERROR"))
                 .andExpect(jsonPath("$.message").value(containsString("JSON[1]")))
@@ -119,7 +131,10 @@ class TaskImportControllerTest {
     void reportsCsvLineAndDoesNotSaveTasks() throws Exception {
         mvc.perform(
                 multipart("/tasks/import").file(
-                        file("tasks.csv", "name,description,priority,deadline\nA,,1,\nB,,invalid,")
+                        file(
+                                "tasks.csv",
+                                "name,description,priority,deadline,estimatedDurationMinutes\nA,,1,,\nB,,invalid,,"
+                        )
                 )
         )
                 .andExpect(status().isBadRequest())
@@ -133,14 +148,16 @@ class TaskImportControllerTest {
     @Test
     void returnsAllErrorsInOneMessageWithoutSaving() throws Exception {
         mvc.perform(multipart("/tasks/import").file(file("tasks.csv", """
-                name,description,priority,deadline
-                Верная,,1,
-                A,,11,
-                ,,1,
+                name,description,priority,deadline,estimatedDurationMinutes
+                Верная,,1,,
+                ,,11,,
+                ,,1,,
                 """)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").value("IMPORT_VALIDATION_ERROR"))
                 .andExpect(jsonPath("$.message").value(containsString("CSV, строка 3")))
+                .andExpect(jsonPath("$.message").value(containsString("CSV, строка 3: name:")))
+                .andExpect(jsonPath("$.message").value(containsString("CSV, строка 3: priority:")))
                 .andExpect(jsonPath("$.message").value(containsString("priority:")))
                 .andExpect(jsonPath("$.message").value(containsString("CSV, строка 4")))
                 .andExpect(jsonPath("$.message").value(containsString("name:")))
@@ -161,15 +178,102 @@ class TaskImportControllerTest {
     // Проверяет отказ от всего импорта при неверной длительности одной задачи
     @Test
     void rejectsEntireImportWhenEstimatedDurationIsInvalid() throws Exception {
-        mvc.perform(multipart("/tasks/import").file(file("tasks.json", """
-                [{"name":"Первая","priority":5,"estimatedDurationMinutes":90},
-                 {"name":"Вторая","priority":5,"estimatedDurationMinutes":0}]
-                """)))
+        mvc.perform(
+                multipart("/tasks/import").file(
+                        file(
+                                "tasks.json",
+                                """
+                                        [{"name":"Первая","description":null,"priority":5,"deadline":null,"estimatedDurationMinutes":90},
+                                         {"name":"Вторая","description":null,"priority":5,"deadline":null,"estimatedDurationMinutes":0}]
+                                        """
+                        )
+                )
+        )
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").value("IMPORT_VALIDATION_ERROR"))
                 .andExpect(jsonPath("$.message").value(containsString("JSON[1]")))
                 .andExpect(jsonPath("$.message").value(containsString("estimatedDurationMinutes")));
         verifyNoInteractions(taskService);
+    }
+
+    // Проверяет 500 без внутренних подробностей, если для известного типа нет
+    // импортера
+    @Test
+    void returnsServerErrorWhenImporterIsNotRegistered() throws Exception {
+        var importService = new TaskImportService(
+                List.of(),
+                new TaskImportValidator(),
+                taskService,
+                mock(UserService.class)
+        );
+        var misconfiguredMvc = createMvc(importService);
+
+        misconfiguredMvc.perform(
+                multipart("/tasks/import").file(
+                        file(
+                                "tasks.json",
+                                "[{\"name\":\"A\",\"description\":null,\"priority\":1,\"deadline\":null,\"estimatedDurationMinutes\":null}]"
+                        )
+                )
+        )
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.error").value("INTERNAL_ERROR"))
+                .andExpect(jsonPath("$.message").value("Внутренняя ошибка сервера"));
+        verifyNoInteractions(taskService);
+    }
+
+    // Проверяет, что неизвестное расширение остаётся ошибкой пользователя с ответом
+    // 400
+    @Test
+    void returnsBadRequestForUnsupportedExtension() throws Exception {
+        mvc.perform(multipart("/tasks/import").file(file("tasks.xml", "<tasks/>")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("IMPORT_VALIDATION_ERROR"));
+        verifyNoInteractions(taskService);
+    }
+
+    // Проверяет отказ от всего файла, если во второй задаче отсутствует
+    // nullable-поле
+    @Test
+    void rejectsEntireImportWhenNullableFieldIsMissing() throws Exception {
+        mvc.perform(
+                multipart("/tasks/import").file(
+                        file(
+                                "tasks.json",
+                                """
+                                        [{"name":"Первая","description":null,"priority":1,"deadline":null,"estimatedDurationMinutes":null},
+                                         {"name":"Вторая","description":null,"priority":2,"estimatedDurationMinutes":null}]
+                                        """
+                        )
+                )
+        )
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("IMPORT_VALIDATION_ERROR"));
+        mvc.perform(multipart("/tasks/import").file(file("tasks.csv", """
+                name,description,priority,deadline,estimatedDurationMinutes
+                Первая,,1,,
+                Вторая,,2,
+                """)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("IMPORT_VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.message").value(containsString("CSV, строка 3")));
+        verifyNoInteractions(taskService);
+    }
+
+    private MockMvc createMvc(
+            TaskImportService importService
+    ) {
+        return MockMvcBuilders.standaloneSetup(
+                new TaskController(
+                        taskService,
+                        mock(TaskMemberService.class),
+                        new TaskMapper(),
+                        importService
+                )
+        )
+                .setControllerAdvice(new GlobalExceptionHandler())
+                .setCustomArgumentResolvers(new AuthenticationPrincipalArgumentResolver())
+                .build();
     }
 
     private static MockMultipartFile file(

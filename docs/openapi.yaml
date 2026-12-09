@@ -314,6 +314,63 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
+  /admin/tasks/import:
+    post:
+      summary: Импортировать задачи для нескольких пользователей
+      description: |
+        Доступно только ADMIN. CSV или JSON передаётся в multipart-поле file.
+        Каждая запись должна содержать ownerUserId, name, description, priority,
+        deadline и estimatedDurationMinutes. ownerUserId — положительный целочисленный
+        ID существующего пользователя; null или отсутствие владельца недопустимы.
+        JSON — непустой массив объектов. CSV — UTF-8 с шестью заголовками в любом порядке;
+        отсутствующие, лишние и повторяющиеся заголовки запрещены.
+        Описание, дедлайн и длительность допускают null в JSON или пустую ячейку в CSV,
+        но сами ключи и колонки обязательны. Ограничения остальных полей,
+        поддержка BOM, кавычек и многострочных полей совпадают с POST /tasks/import.
+        Для проверки используется элемент adminTask общей XSD-схемы import/tasks.xsd.
+        Каждый указанный пользователь становится автором и владельцем своей задачи;
+        статус — planned. Администратор не добавляется в участники автоматически.
+        Перед сохранением проверяется существование всех владельцев.
+        Ошибки XSD и отсутствующих владельцев содержат поля и индексы JSON с нуля
+        или физические строки начала записей CSV с единицы.
+        При любой ошибке ни одна задача из файла не сохраняется, даже для других владельцев.
+      operationId: importAdminTasks
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '201':
+          description: Все задачи и владельцы созданы. Тело ответа отсутствует.
+        '400':
+          description: Ошибка файла, полей задачи или владельца
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                status: 400
+                error: IMPORT_VALIDATION_ERROR
+                message: 'JSON[1]: ownerUserId: пользователь 25 не найден'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          description: Превышен допустимый размер файла или multipart-запроса
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
   /admin/tasks/top-priority:
     get:
       summary: Получить Top N задач для администрирования
@@ -607,19 +664,24 @@ paths:
       summary: Импортировать задачи из CSV или JSON
       description: |
         Импорт целиком: при любой ошибке ни одна задача не сохраняется.
-        Ошибки аннотаций собираются в одну строку message.
+        Задачи из обоих форматов проверяются по общей XSD-схеме import/tasks.xsd.
+        XML-представление формируется только в памяти; загружать XML не требуется.
+        Ошибки ограничений XSD собираются в одну строку message.
         Ошибки структуры файла, формата числа или даты отклоняются сразу.
         Пользователь становится автором и владельцем задач; статус — planned.
-        JSON — непустой массив объектов с полями CreateTaskRequest.
+        JSON — непустой массив объектов; каждый объект должен содержать все пять полей:
+        name, description, priority, deadline, estimatedDurationMinutes.
+        Поля description, deadline и estimatedDurationMinutes допускают null;
+        отсутствие любого из пяти полей считается ошибкой.
         CSV — UTF-8 (допускается BOM), разделитель запятая, обязательные заголовки
-        name,description,priority,deadline. Пустые необязательные поля CSV означают null.
-        Допускается необязательная колонка estimatedDurationMinutes в любом порядке.
-        Старые файлы без оценки длительности поддерживаются; оценка будет null.
+        name,description,priority,deadline,estimatedDurationMinutes в любом порядке.
+        Ячейки description, deadline и estimatedDurationMinutes могут быть пустыми.
+        Файлы без любого из пяти заголовков, с лишними или повторяющимися заголовками отклоняются.
         Поддерживаются кавычки, запятые и переносы строк внутри полей CSV.
         Приоритет от 0 до 10. Дедлайн — ISO 8601 с часовым поясом или null.
         estimatedDurationMinutes — положительное целое число минут или null.
         Формат определяется по расширению .csv/.json и проверяется при разборе.
-        Сообщение об ошибках аннотаций содержит поля и индексы JSON с нуля (JSON[1]) или физические строки начала записей CSV
+        Сообщение об ошибках XSD содержит поля и индексы JSON с нуля (JSON[1]) или физические строки начала записей CSV
         с единицы (CSV, строка 3).
       operationId: importTasks
       requestBody:
