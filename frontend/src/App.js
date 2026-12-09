@@ -532,17 +532,19 @@ function TaskLinkSummary({ task, allTasks }) {
   </section>;
 }
 
-function TaskLinkDisclosure({ task, allTasks = [] }) {
+function TaskLinkDisclosure({ task, allTasks = [], children }) {
   const [open, setOpen] = useState(false);
   const {before, after} = directLinks(task, allTasks);
-  if (!before.length && !after.length) return null;
+  const hasLinks = before.length > 0 || after.length > 0;
   const blocked = task.status !== 'completed' && before.some(dep => dep.status !== 'completed');
   return <div className="task-links-disclosure stack">
-    <button type="button" className="secondary task-links-toggle" aria-expanded={open} onClick={() => setOpen(value => !value)}>
-      <span className={blocked ? 'blocked-trigger' : 'task-links-symbol'} aria-hidden="true">{blocked ? '!' : '↗'}</span>
-      {open ? 'Свернуть связи' : 'Связи задач'} <span aria-hidden="true">{open ? '⌃' : '⌄'}</span>
-    </button>
-    {open && <TaskLinkSummary task={task} allTasks={allTasks}/>}
+    <div className="task-link-heading">
+      <div className="task-link-heading-content">{children}</div>
+      {hasLinks && <button type="button" className={'secondary task-links-toggle' + (blocked ? ' is-blocked' : '')} aria-expanded={open} aria-label={open ? 'Свернуть связи задач' : 'Показать связи задач'} title={open ? 'Свернуть связи' : 'Показать связи задач'} onClick={() => setOpen(value => !value)}>
+        {blocked ? <span aria-hidden="true">!</span> : <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M10 13.5a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4l-1.6 1.6M14 10.5a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.6-1.6"/></svg>}
+      </button>}
+    </div>
+    {open && hasLinks && <TaskLinkSummary task={task} allTasks={allTasks}/>}
   </div>;
 }
 
@@ -1195,10 +1197,12 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
         const expanded = details?.id === task.id;
         const role = expanded ? details.members.find(member => member.userId === user.id)?.role : taskRoles[task.id];
         return <article className="panel stack task-card" key={task.id}>
-          <div className="row task-card-heading">
-            <h2 className="task-name">{task.name}</h2>
-            {roleLabels[role] && <span className="task-role">Твоя роль: {roleLabels[role]}</span>}
-          </div>
+          <TaskLinkDisclosure task={task} allTasks={allTasks}>
+            <div className="row task-card-heading">
+              <h2 className="task-name">{task.name}</h2>
+              {roleLabels[role] && <span className="task-role">Твоя роль: {roleLabels[role]}</span>}
+            </div>
+          </TaskLinkDisclosure>
           <div className="row task-card-meta">
             <TaskStatusPicker task={task} onChange={changeTaskStatus} disabled={busy || statusChanging !== null || checkingPermission !== null} readOnly={user.role !== 'ADMIN' && role === 'viewer'}/>
             <span className="task-role">Приоритет {task.priority}</span>
@@ -1209,7 +1213,6 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
           </div>
 
           {task.tags.length > 0 && <div className="row task-card-tags">{task.tags.map(tag => <span className="tag" key={tag.id}>{tag.name}</span>)}</div>}
-          <TaskLinkDisclosure task={task} allTasks={allTasks}/>
           <TaskDescription taskId={task.id} revision={descriptionRevision}>
             {(user.role === 'ADMIN' || role !== 'viewer') && <><button type="button" className="secondary link-action" disabled={busy || checkingPermission !== null}
               onClick={() => runCardAction(task, 'link')}>↗ Связать</button>

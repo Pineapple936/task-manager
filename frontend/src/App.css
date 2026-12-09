@@ -487,3 +487,12 @@ button.task-links-toggle { display:inline-flex; gap:8px; align-items:center; jus
 .compact-chain-preview { max-height:112px; overflow-y:auto; }
 .chain-existing-group ul { max-height:110px; overflow-y:auto; }
 @media (max-width:480px) { .compact-choice-list .task-status { display:none; } .compact-choice-list .check-option small { max-width:45%; } }
+
+/* Иконка связи в правом верхнем углу карточки. */
+.task-link-heading { display:flex; align-items:flex-start; gap:10px; min-width:0; }
+.task-link-heading-content { flex:1 1 0; min-width:0; }
+button.task-links-toggle { display:inline-grid; place-items:center; flex:0 0 32px; width:32px; height:32px; min-height:32px; padding:0; margin-left:auto; border-radius:50%; font-size:1.1rem; line-height:1; }
+button.task-links-toggle svg { width:18px; height:18px; }
+button.task-links-toggle.is-blocked { background:#fff0c7; color:#754700; border-color:#c49735; font-weight:800; }
+button.task-links-toggle[aria-expanded="true"] { box-shadow:0 0 0 2px #d5a5c1; }
+.task-links-disclosure { gap:8px; }
