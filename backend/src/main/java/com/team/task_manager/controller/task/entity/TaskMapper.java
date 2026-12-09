@@ -1,6 +1,7 @@
 package com.team.task_manager.controller.task.entity;
 
 import com.team.task_manager.controller.tag.entity.response.TagResponse;
+import com.team.task_manager.controller.entity.response.AlgorithmResponse;
 import com.team.task_manager.controller.task.entity.request.CreateTaskRequest;
 import com.team.task_manager.controller.task.entity.request.CreateAdminTaskRequest;
 import com.team.task_manager.controller.task.entity.request.UpdateTaskRequest;
@@ -16,6 +17,7 @@ import com.team.task_manager.repository.task.entity.TaskDto;
 import com.team.task_manager.repository.task.entity.TaskMemberDto;
 import com.team.task_manager.repository.task.entity.TaskUpdateDto;
 import com.team.task_manager.service.task.entity.filter.TaskFilterCriteria;
+import com.team.task_manager.service.algorithm.entity.AlgorithmResult;
 import java.util.List;
 import java.util.Map;
 import org.springframework.stereotype.Component;
@@ -54,6 +56,17 @@ public class TaskMapper {
                         request.deadline(),
                         request.estimatedDurationMinutes()
                 )
+        );
+    }
+
+    public AlgorithmResponse<List<TaskListItemResponse>> toListResponse(
+            AlgorithmResult<List<TaskDto>> result,
+            Map<Long, List<TaskMemberDto>> membersByTask,
+            Long currentUserId
+    ) {
+        return new AlgorithmResponse<>(
+                toListResponse(result.result(), membersByTask, currentUserId),
+                result.executionTimeMs()
         );
     }
 

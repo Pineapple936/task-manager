@@ -15,6 +15,8 @@ import com.team.task_manager.repository.task.entity.TaskDto;
 import com.team.task_manager.repository.task.entity.TaskUpdateDto;
 import com.team.task_manager.repository.user.entity.UserDto;
 import com.team.task_manager.repository.user.entity.UserRole;
+import com.team.task_manager.service.algorithm.entity.AlgorithmResult;
+import com.team.task_manager.service.algorithm.AlgorithmTimer;
 import com.team.task_manager.service.algorithm.graph.AdjacencyMatrixGraph;
 import com.team.task_manager.service.algorithm.tree.BinarySearchTree;
 import com.team.task_manager.service.algorithm.search.KMPMatcher;
@@ -75,7 +77,7 @@ public class TaskService {
     }
 
     @Transactional(readOnly = true)
-    public List<TaskDto> findAll(
+    public AlgorithmResult<List<TaskDto>> findAll(
             Long currentUserId,
             Long userId,
             TaskFilterCriteria filterCriteria,
@@ -88,7 +90,15 @@ public class TaskService {
         SortAlgorithm algorithm = user.role() == UserRole.ADMIN
                 ? sortAlgorithm
                 : SortAlgorithm.MERGE;
-        return filterAndSort(tasks, filterCriteria, sortField, sortDirection, algorithm);
+        List<TaskDto> filteredTasks = taskFilter.filter(tasks, filterCriteria);
+        if (sortField == null) {
+            return new AlgorithmResult<>(
+                    filteredTasks,
+                    null
+            );
+        }
+        return AlgorithmTimer
+                .measure(() -> taskSorter.sort(filteredTasks, algorithm, sortField, sortDirection));
     }
 
     private List<TaskDto> findAvailableTasks(
@@ -334,7 +344,7 @@ public class TaskService {
     }
 
     @Transactional(readOnly = true)
-    public List<TaskDto> getTopNPriorityTasks(
+    public AlgorithmResult<List<TaskDto>> getTopNPriorityTasks(
             Long currentUserId,
             Long userId,
             int n,
@@ -343,7 +353,7 @@ public class TaskService {
         UserDto user = userService.findById(currentUserId);
         List<TaskDto> tasks = findAvailableTasks(user, userId);
         TopNAlgorithm algorithm = user.role() == UserRole.ADMIN ? algorithmType : TopNAlgorithm.BST;
-        return selectTopNPriorityTasks(tasks, n, algorithm);
+        return AlgorithmTimer.measure(() -> selectTopNPriorityTasks(tasks, n, algorithm));
     }
 
     private List<TaskDto> selectTopNPriorityTasks(

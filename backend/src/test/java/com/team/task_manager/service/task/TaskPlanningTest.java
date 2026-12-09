@@ -71,7 +71,9 @@ class TaskPlanningTest {
 
         var result = service.getTopNPriorityTasks(10L, null, 1, algorithm);
 
-        assertEquals(List.of(high), result);
+        assertEquals(List.of(high), result.result());
+        assertNotNull(result.executionTimeMs());
+        assertTrue(result.executionTimeMs() >= 0);
         verify(taskSorter).sort(anyList(), eq(SortAlgorithm.valueOf(algorithm.name())), any());
         verify(repository, never()).findAllByUserId(any());
     }
@@ -93,7 +95,7 @@ class TaskPlanningTest {
 
         var result = service.getTopNPriorityTasks(10L, 20L, 1, TopNAlgorithm.QUICK);
 
-        assertEquals(List.of(task), result);
+        assertEquals(List.of(task), result.result());
         verify(repository, never()).findAll();
         verify(repository, never()).findAllByUserId(20L);
         verifyNoInteractions(taskSorter);

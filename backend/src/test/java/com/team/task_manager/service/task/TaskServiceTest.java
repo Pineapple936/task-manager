@@ -154,7 +154,8 @@ class TaskServiceTest {
                 ), null, SortDirection.ASC, SortAlgorithm.MERGE
         );
 
-        assertEquals(List.of(task), result);
+        assertEquals(List.of(task), result.result());
+        assertNull(result.executionTimeMs());
         verify(repository).findAllByUserId(10L);
         verify(repository, never()).findAll();
     }
@@ -184,7 +185,9 @@ class TaskServiceTest {
                 ), TaskSortField.PRIORITY, SortDirection.DESC, SortAlgorithm.QUICK
         );
 
-        assertEquals(List.of(task), result);
+        assertEquals(List.of(task), result.result());
+        assertNotNull(result.executionTimeMs());
+        assertTrue(result.executionTimeMs() >= 0);
         verify(sorter).sort(
                 List.of(task), SortAlgorithm.MERGE, TaskSortField.PRIORITY, SortDirection.DESC
         );

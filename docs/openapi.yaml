@@ -240,9 +240,11 @@ paths:
         Необязательный query ищет единую подстроку названия через КМП без учёта регистра.
         Отсутствующий, пустой или пробельный query не ограничивает список.
         Поиск совмещается с остальными фильтрами и выбранной сортировкой.
-        Остальные фильтры, поля сортировки и формат ответа совпадают с GET /tasks.
+        Остальные фильтры и поля сортировки совпадают с GET /tasks.
         Алгоритм выбирается параметром algorithm: MERGE, QUICK или INSERTION, по умолчанию MERGE.
-        Без sortBy сортировка алгоритмом не выполняется.
+        Ответ содержит result со списком задач и executionTimeMs со временем выбранной сортировки в миллисекундах.
+        Загрузка из БД, фильтрация и преобразование ответа в замер не входят.
+        Без sortBy сортировка алгоритмом не выполняется, executionTimeMs равен null.
       operationId: getAdminTasks
       parameters:
         - $ref: '#/components/parameters/UserIdFilter'
@@ -268,7 +270,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/TaskList'
+                $ref: '#/components/schemas/TaskListAlgorithmResponse'
         '400':
           $ref: '#/components/responses/ValidationError'
         '401':
@@ -384,9 +386,12 @@ paths:
         Для отсутствующего пользователя возвращается пустой список.
         Учитываются все статусы, включая выполненные и заблокированные зависимостями задачи.
         Порядок: приоритет по убыванию, дедлайн по возрастанию (без дедлайна — в конце), ID по возрастанию.
-        Если N больше количества задач, возвращаются все выбранные задачи; при отсутствии задач возвращается пустой массив.
+        Если N больше количества задач, возвращаются все выбранные задачи; при отсутствии задач result содержит пустой массив.
         Алгоритм выбирается параметром algorithm: BST, QUICK, MERGE или INSERTION, по умолчанию BST.
         BST использует собственное AVL-дерево, остальные варианты — полную сортировку.
+        Ответ содержит result со списком задач и executionTimeMs со временем получения Top N в миллисекундах.
+        Замер включает построение дерева и выборку Top N либо сортировку и выборку Top N.
+        Загрузка из БД и преобразование ответа в замер не входят.
       operationId: getAdminTopNPriorityTasks
       parameters:
         - $ref: '#/components/parameters/UserIdFilter'
@@ -413,7 +418,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/TaskList'
+                $ref: '#/components/schemas/TaskListAlgorithmResponse'
         '400':
           $ref: '#/components/responses/ValidationError'
         '401':
@@ -1501,6 +1506,19 @@ components:
       items:
         $ref: '#/components/schemas/TaskListItem'
       example: []
+    TaskListAlgorithmResponse:
+      type: object
+      required: [result, executionTimeMs]
+      properties:
+        result:
+          $ref: '#/components/schemas/TaskList'
+        executionTimeMs:
+          type: number
+          format: double
+          minimum: 0
+          nullable: true
+          description: Время алгоритма в миллисекундах; null, если сортировка не запускалась. Не включает БД и сборку ответа. Одиночный замер не заменяет бенчмарк.
+          example: 0.173
     TaskListItem:
       description: |
         Компактная задача для списка с владельцем, ролью текущего пользователя и числом участников.
