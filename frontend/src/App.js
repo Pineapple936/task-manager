@@ -375,9 +375,19 @@ function SystemTagLabel({ tag }) {
   return isSystemTag(tag) ? <small className="system-tag-label" title="Системный тег: нельзя переименовать или удалить">Системный · неизменяемый</small> : null;
 }
 
+// Нативное раскрытие сохраняет состояние полей при сворачивании.
+function FormSection({ title, count, sectionRef, children }) {
+  return <details ref={sectionRef} className="form-disclosure" onInvalidCapture={event => { event.currentTarget.open = true; }}>
+    <summary className="form-disclosure-title"><span>{title}</span>{count > 0 && <small className="form-disclosure-count">{count}</small>}<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6"/></svg></summary>
+    <div className="stack form-disclosure-body">{children}</div>
+  </details>;
+}
+
 function TaskForm({ task, onSave, onCancel, tags = [], directory, user, allTasks = [], adminCreate = false }) {
   const dialog = useRef(null);
   const saving = useRef(false);
+  const tagsSection = useRef(null);
+  const dependenciesSection = useRef(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -398,6 +408,7 @@ function TaskForm({ task, onSave, onCancel, tags = [], directory, user, allTasks
   const validDependencies = (before, after, strictBefore, strictAfter) => dependencyChoiceAllowed(dependencyGraph,
     relativeEdges(anchor, before, after, strictBefore, strictAfter), relativeRemovals(anchor, initialBefore, initialAfter, before, after));
   const dependenciesValid = validDependencies(dependencies, successors, orderedBefore, orderedAfter);
+  useEffect(() => { if (!dependenciesValid && dependenciesSection.current) dependenciesSection.current.open = true; }, [dependenciesValid]);
   const [selectedTags, setSelectedTags] = useState((task?.tags || []).map(tag => tag.id));
   const [newTags, setNewTags] = useState([]);
   const [tagName, setTagName] = useState('');
@@ -430,9 +441,9 @@ function TaskForm({ task, onSave, onCancel, tags = [], directory, user, allTasks
     const form = new FormData(event.currentTarget);
     const name = form.get('name').trim();
     if (saving.current || busy) return;
-    if (!dependenciesValid) { setError('Измените выбор связей: текущий набор содержит цикл или недоступную задачу.'); return; }
+    if (!dependenciesValid) { if (dependenciesSection.current) dependenciesSection.current.open = true; setError('Измените выбор связей: текущий набор содержит цикл или недоступную задачу.'); return; }
     if (!name) { setError('Введи название задачи.'); return; }
-    if (tagName.trim()) { setError('Добавьте введённый тег в задачу кнопкой «Добавить тег в задачу» или очистите поле.'); return; }
+    if (tagName.trim()) { if (tagsSection.current) tagsSection.current.open = true; setError('Добавьте введённый тег в задачу кнопкой «Добавить тег в задачу» или очистите поле.'); return; }
     if (!task && !form.get('deadline')) { setError('Укажи срок выполнения.'); return; }
     const values = { name, description: form.get('description') };
     values.priority = Number(form.get('priority'));
@@ -460,7 +471,7 @@ function TaskForm({ task, onSave, onCancel, tags = [], directory, user, allTasks
         <label>Срок выполнения {(!task || task.deadline) && '*'}<input name="deadline" type="datetime-local" defaultValue={localDateTime(task?.deadline)} required={!task || Boolean(task.deadline)} /></label>
         <label>Статус<select name="status" defaultValue={task?.status || 'planned'}>{Object.entries(statuses).map(([key,title]) => <option key={key} value={key}>{title}</option>)}</select></label>
       </div>
-      <fieldset className="stack form-options collaboration-options"><legend>Совместное выполнение</legend>
+      <FormSection title="Совместное выполнение" count={(task?.members || []).filter(member => member.role !== 'owner' && memberChanges[member.userId] !== null).length + newMembers.filter(member => !adminCreate || member.userId !== ownerId).length}>
         <p>Добавьте участников, которые смогут работать над задачей или просматривать её.</p>
         {canManageMembers ? <>
         {(task?.members || []).map(member => {
@@ -474,8 +485,8 @@ function TaskForm({ task, onSave, onCancel, tags = [], directory, user, allTasks
         <MemberPicker users={memberDirectory} allowManualId={user.role !== 'ADMIN'} selectedIds={[...(!task ? [adminCreate ? ownerId : user.id] : []), ...(task?.members || []).map(member => member.userId), ...newMembers.map(member => member.userId)]} busy={busy} onAdd={member => setNewMembers(items => [...items, member])} />
         </> : <><p>Управлять участниками может только владелец задачи (или администратор).</p>
           {(task?.members || []).map(member => <div className="row" key={member.userId}><span className="record-name">{member.username}</span><span className="task-role">{roleLabels[member.role]}</span></div>)}</>}
-      </fieldset>
-      <fieldset className="stack form-options"><legend>Теги</legend>
+      </FormSection>
+      <FormSection title="Теги" count={selectedTags.length + newTags.length} sectionRef={tagsSection}>
         {tags.length > 0 && <div className="stack" role="group" aria-label="Доступные для назначения теги">
           {attachedOnlyTags.length > 0 && <strong>Доступные для назначения</strong>}
           <div className="choice-list tag-choice-list" tabIndex={0} role="group" aria-label="Список доступных тегов">{tags.map(tag => <label className="check-option" key={tag.id}><input type="checkbox" checked={selectedTags.includes(tag.id)} onChange={event => toggleTag(tag.id, event.target.checked)} /><span className="tag-choice-name">{tag.name}</span><SystemTagLabel tag={tag}/></label>)}</div>
@@ -487,14 +498,14 @@ function TaskForm({ task, onSave, onCancel, tags = [], directory, user, allTasks
         </div>}
         <div className="row">{newTags.map(name => <span className="tag" key={name}>{name}<button type="button" className="secondary" aria-label={'Убрать новый тег ' + name} onClick={() => setNewTags(items => items.filter(item => item !== name))}>×</button></span>)}</div>
         <label>Свой тег<input value={tagName} maxLength={50} onChange={event => setTagName(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); queueTag(); } }} /></label><button type="button" className="secondary" disabled={!tagName.trim() || busy} onClick={queueTag}>Добавить тег в задачу</button>
-      </fieldset>
-      <fieldset className="stack form-options"><legend>Связи с другими задачами</legend>
+      </FormSection>
+      <FormSection title="Связи с другими задачами" count={dependencies.length + successors.length} sectionRef={dependenciesSection}>
         <p>Выберите, что выполнить до или после этой задачи. Порядок внутри каждой группы можно указать, только если он важен.</p>
         <DependencyGroup title="Выполнить до этой задачи" help="Все выбранные задачи должны завершиться раньше текущей." choices={dependencyChoices} selected={dependencies} otherSelected={successors} onChange={ids => {setDependencies(ids); setError('');}} ordered={orderedBefore} onOrdered={setOrderedBefore} canChoose={(ids,strict) => validDependencies(ids, successors, strict, orderedAfter)}/>
         <DependencyGroup title="Выполнить после этой задачи" help="Выбранные задачи будут зависеть от текущей." choices={dependencyChoices} selected={successors} otherSelected={dependencies} onChange={ids => {setSuccessors(ids); setError('');}} ordered={orderedAfter} onOrdered={setOrderedAfter} canChoose={(ids,strict) => validDependencies(dependencies, ids, orderedBefore, strict)}/>
         {!dependenciesValid && <p role="alert">Текущий выбор несовместим с сохранёнными связями. Уберите конфликтующую задачу.</p>}
         <small>Строгий порядок добавляет зависимости между выбранными задачами. Выключение режима не удаляет их автоматически. Изменять связи можно только у задач, на которые у вас есть права.</small>
-      </fieldset>
+      </FormSection>
 
       </fieldset>
       {error && <p role="alert">{error}</p>}
