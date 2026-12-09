@@ -15,6 +15,10 @@ public interface TaskMemberRepository {
             Long taskId
     );
 
+    List<TaskMemberDto> findAllByTaskIds(
+            List<Long> taskIds
+    );
+
     void add(
             Long taskId,
             Long userId,

@@ -58,6 +58,46 @@ class TaskMemberRepositoryTest {
         );
     }
 
+    // Проверяет пакетное чтение только выбранных задач без дублей участников
+    @Test
+    void findsMembersForSelectedTasks() {
+        TaskDto second = createTask("Second");
+        TaskDto excluded = createTask("Excluded");
+        UserDto other = userRepository.create("other-" + UUID.randomUUID(), "test-hash");
+        repository.add(task.id(), user.id(), TaskMemberRole.owner);
+        repository.add(task.id(), other.id(), TaskMemberRole.editor);
+        repository.add(second.id(), other.id(), TaskMemberRole.owner);
+        repository.add(excluded.id(), user.id(), TaskMemberRole.owner);
+
+        var result = repository.findAllByTaskIds(List.of(task.id(), second.id(), task.id()));
+
+        assertEquals(3, result.size());
+        assertTrue(
+                result.containsAll(
+                        List.of(
+                                new TaskMemberDto(
+                                        task.id(),
+                                        user.id(),
+                                        user.username(),
+                                        TaskMemberRole.owner
+                                ),
+                                new TaskMemberDto(
+                                        task.id(),
+                                        other.id(),
+                                        other.username(),
+                                        TaskMemberRole.editor
+                                ),
+                                new TaskMemberDto(
+                                        second.id(),
+                                        other.id(),
+                                        other.username(),
+                                        TaskMemberRole.owner
+                                )
+                        )
+                )
+        );
+    }
+
     // Проверяет изменение роли сохранённого участника
     @Test
     void updatesMemberRole() {

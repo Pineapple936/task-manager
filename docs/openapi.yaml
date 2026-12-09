@@ -1454,8 +1454,48 @@ components:
         result: []
         executionTimeMs: 1.42
     TaskListItem:
+      description: |
+        Компактная задача для списка с владельцем, ролью текущего пользователя и числом участников.
+        Эти поля возвращаются во всех списках: обычном, административном, поиске, Top N и рекомендациях.
+        Данные участников загружаются пакетно вне замера executionTimeMs.
+      allOf:
+        - $ref: '#/components/schemas/TaskBase'
+        - type: object
+          required: [owner, currentUserRole, memberCount]
+          properties:
+            owner:
+              $ref: '#/components/schemas/TaskOwner'
+            currentUserRole:
+              type: string
+              nullable: true
+              enum: [owner, editor, viewer, null]
+              description: |
+                Роль авторизованного пользователя в задаче, а не пользователя из фильтра userId.
+                null, если администратор не является участником задачи.
+              example: editor
+            memberCount:
+              type: integer
+              minimum: 0
+              description: Общее число участников задачи, включая владельца
+              example: 3
+    TaskOwner:
       type: object
-      description: Компактная задача для отрисовки списка без текста заметки.
+      nullable: true
+      additionalProperties: false
+      required: [id, username]
+      description: Пользователь с ролью owner в задаче; null, если участник с такой ролью отсутствует
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 2
+        username:
+          type: string
+          maxLength: 50
+          example: stepa
+    TaskBase:
+      type: object
+      description: Общие поля списочного и подробного представлений задачи
       required:
         - id
         - name
@@ -1575,7 +1615,7 @@ components:
     TaskDetails:
       description: Полная задача с текстом заметки.
       allOf:
-        - $ref: '#/components/schemas/TaskListItem'
+        - $ref: '#/components/schemas/TaskBase'
         - type: object
           required: [description, members]
           properties:

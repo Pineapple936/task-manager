@@ -93,6 +93,56 @@ class AdminTaskControllerTest {
         SecurityContextHolder.clearContext();
     }
 
+    // Проверяет владельца, свою роль и число участников во всех вариантах списка
+    // задач
+    @ParameterizedTest
+    @EnumSource(TaskMemberRole.class)
+    void listsOwnershipAndMembership(
+            TaskMemberRole role
+    ) throws Exception {
+        UserDto taskOwner = role == TaskMemberRole.owner ? owner : otherOwner;
+        TaskDto task = createTask(taskOwner, "Совместная задача", 5, null);
+        if (role != TaskMemberRole.owner) {
+            members.add(task.id(), owner.id(), role);
+        }
+        members.add(task.id(), admin.id(), TaskMemberRole.viewer);
+        int memberCount = role == TaskMemberRole.owner ? 2 : 3;
+
+        for (String url : List.of(
+                "/tasks", "/tasks/search?name=задача", "/tasks/top-priority", "/tasks/recommended"
+        )) {
+            mvc.perform(get(url).session(session(owner)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.result.length()").value(1))
+                    .andExpect(jsonPath("$.result[0].owner.id").value(taskOwner.id()))
+                    .andExpect(jsonPath("$.result[0].owner.username").value(taskOwner.username()))
+                    .andExpect(jsonPath("$.result[0].currentUserRole").value(role.getLiteral()))
+                    .andExpect(jsonPath("$.result[0].memberCount").value(memberCount))
+                    .andExpect(jsonPath("$.result[0].members").doesNotExist());
+        }
+        for (String url : List.of("/admin/tasks", "/admin/tasks/top-priority")) {
+            mvc.perform(
+                    get(url).session(adminSession)
+                            .param(
+                                    "userId", owner.id()
+                                            .toString()
+                            )
+            )
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.result[0].owner.id").value(taskOwner.id()))
+                    .andExpect(jsonPath("$.result[0].currentUserRole").value("viewer"))
+                    .andExpect(jsonPath("$.result[0].memberCount").value(memberCount));
+        }
+
+        members.delete(task.id(), admin.id());
+        mvc.perform(get("/admin/tasks").session(adminSession))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result[0].owner.username").value(taskOwner.username()))
+                .andExpect(jsonPath("$.result[0]", org.hamcrest.Matchers.hasKey("currentUserRole")))
+                .andExpect(jsonPath("$.result[0].currentUserRole").value(nullValue()))
+                .andExpect(jsonPath("$.result[0].memberCount").value(memberCount - 1));
+    }
+
     // Проверяет поиск подстроки только среди своих и доступных совместных задач
     @ParameterizedTest
     @EnumSource(

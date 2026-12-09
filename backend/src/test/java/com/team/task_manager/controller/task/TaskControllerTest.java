@@ -7,6 +7,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.times;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -300,12 +301,10 @@ class TaskControllerTest {
 
         mockMvc.perform(
                 post("/tasks").contentType(MediaType.APPLICATION_JSON)
-                        .content(
-                                """
-                                        {"name":"Task","description":"Description","priority":0,
-                                         "estimatedDurationMinutes":%s}
-                                        """.formatted(duration)
-                        )
+                        .content("""
+                                {"name":"Task","description":"Description","priority":0,
+                                 "estimatedDurationMinutes":%s}
+                                """.formatted(duration))
         )
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.id").value(1))
@@ -318,7 +317,13 @@ class TaskControllerTest {
                 .andExpect(jsonPath("$.members[0].username").value("egor"))
                 .andExpect(jsonPath("$.members[0].role").value("owner"));
 
-        verify(taskService).create(argThat(task -> java.util.Objects.equals(task.estimatedDurationMinutes(), duration)), eq(USER_ID));
+        verify(taskService)
+                .create(
+                        argThat(
+                                task -> java.util.Objects
+                                        .equals(task.estimatedDurationMinutes(), duration)
+                        ), eq(USER_ID)
+                );
         verify(taskMemberService).findAll(1L, USER_ID);
     }
 
@@ -339,22 +344,40 @@ class TaskControllerTest {
     // Проверяет установку, очистку и пропуск длительности в PATCH
     @Test
     void passesEstimatedDurationUpdateAndPresenceToService() throws Exception {
-        mockMvc.perform(patch("/tasks/20").contentType(MediaType.APPLICATION_JSON)
-                .content("{\"estimatedDurationMinutes\":90}"))
+        mockMvc.perform(
+                patch("/tasks/20").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"estimatedDurationMinutes\":90}")
+        )
                 .andExpect(status().isNoContent());
-        verify(taskService).update(eq(20L), argThat(update ->
-                update.estimatedDurationSpecified() && Integer.valueOf(90).equals(update.estimatedDurationMinutes())), eq(USER_ID));
+        verify(taskService).update(
+                eq(20L),
+                argThat(
+                        update -> update.estimatedDurationSpecified() && Integer.valueOf(90)
+                                .equals(update.estimatedDurationMinutes())
+                ), eq(USER_ID)
+        );
 
-        mockMvc.perform(patch("/tasks/20").contentType(MediaType.APPLICATION_JSON)
-                .content("{\"estimatedDurationMinutes\":null}"))
+        mockMvc.perform(
+                patch("/tasks/20").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"estimatedDurationMinutes\":null}")
+        )
                 .andExpect(status().isNoContent());
-        verify(taskService).update(eq(20L), argThat(update ->
-                update.estimatedDurationSpecified() && update.estimatedDurationMinutes() == null), eq(USER_ID));
+        verify(taskService).update(
+                eq(20L),
+                argThat(
+                        update -> update.estimatedDurationSpecified()
+                                && update.estimatedDurationMinutes() == null
+                ), eq(USER_ID)
+        );
 
-        mockMvc.perform(patch("/tasks/20").contentType(MediaType.APPLICATION_JSON).content("{}"))
+        mockMvc.perform(
+                patch("/tasks/20").contentType(MediaType.APPLICATION_JSON)
+                        .content("{}")
+        )
                 .andExpect(status().isNoContent());
-        verify(taskService).update(eq(20L), argThat(update ->
-                !update.estimatedDurationSpecified()), eq(USER_ID));
+        verify(taskService).update(
+                eq(20L), argThat(update -> !update.estimatedDurationSpecified()), eq(USER_ID)
+        );
     }
 
     // Проверяет валидацию длительности при создании и изменении без вызова сервиса
@@ -366,10 +389,16 @@ class TaskControllerTest {
         String body = """
                 {"name":"Task","priority":5,"estimatedDurationMinutes":%s}
                 """.formatted(duration);
-        mockMvc.perform(post("/tasks").contentType(MediaType.APPLICATION_JSON).content(body))
+        mockMvc.perform(
+                post("/tasks").contentType(MediaType.APPLICATION_JSON)
+                        .content(body)
+        )
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").value("VALIDATION_ERROR"));
-        mockMvc.perform(patch("/tasks/20").contentType(MediaType.APPLICATION_JSON).content(body))
+        mockMvc.perform(
+                patch("/tasks/20").contentType(MediaType.APPLICATION_JSON)
+                        .content(body)
+        )
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").value("VALIDATION_ERROR"));
         verifyNoInteractions(taskService, taskMemberService);
@@ -541,6 +570,18 @@ class TaskControllerTest {
         when(taskService.getTopNPriorityTasks(USER_ID, 5, TopNAlgorithm.BST))
                 .thenReturn(timedTasks);
         when(taskService.getRecommendedOrder(USER_ID, null)).thenReturn(timedTasks);
+        when(taskMemberService.findAllByTaskIds(java.util.List.of(20L), USER_ID)).thenReturn(
+                java.util.Map.of(
+                        20L, java.util.List.of(
+                                new TaskMemberDto(
+                                        20L,
+                                        USER_ID,
+                                        "egor",
+                                        TaskMemberRole.owner
+                                )
+                        )
+                )
+        );
 
         for (String url : new String[]{"/tasks", "/tasks/search?name=Task", "/tasks/top-priority",
                 "/tasks/recommended"}) {
@@ -551,8 +592,14 @@ class TaskControllerTest {
                     .andExpect(jsonPath("$.result[0].estimatedDurationMinutes").value(90))
                     .andExpect(jsonPath("$.result[0].description").doesNotExist())
                     .andExpect(jsonPath("$.result[0].members").doesNotExist())
+                    .andExpect(jsonPath("$.result[0].owner.id").value(USER_ID))
+                    .andExpect(jsonPath("$.result[0].owner.username").value("egor"))
+                    .andExpect(jsonPath("$.result[0].owner.passwordHash").doesNotExist())
+                    .andExpect(jsonPath("$.result[0].currentUserRole").value("owner"))
+                    .andExpect(jsonPath("$.result[0].memberCount").value(1))
                     .andExpect(jsonPath("$.executionTimeMs").value(1.42));
         }
+        verify(taskMemberService, times(4)).findAllByTaskIds(java.util.List.of(20L), USER_ID);
     }
 
     // Проверяет передачу выбранных ID задач в сервис рекомендаций

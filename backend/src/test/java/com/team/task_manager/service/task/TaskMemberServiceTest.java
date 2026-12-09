@@ -9,6 +9,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import com.team.task_manager.controller.error.exception.task.InvalidTaskMemberRoleException;
@@ -24,6 +25,7 @@ import com.team.task_manager.repository.task.member.TaskMemberRepository;
 import com.team.task_manager.service.user.UserService;
 import com.team.task_manager.repository.user.entity.UserDto;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -67,6 +69,105 @@ class TaskMemberServiceTest {
         when(userService.findById(OWNER_ID)).thenReturn(OWNER);
         when(userService.findById(MEMBER_ID)).thenReturn(MEMBER);
         when(taskRepository.findById(TASK_ID)).thenReturn(Optional.of(task()));
+    }
+
+    // Проверяет пакетную загрузку и группировку участников без отдельных проверок
+    // каждой задачи
+    @Test
+    void returnsGroupedMembersForSeveralTasks() {
+        var firstOwner = new TaskMemberDto(
+                TASK_ID,
+                OWNER_ID,
+                "egor",
+                TaskMemberRole.owner
+        );
+        var secondOwner = new TaskMemberDto(
+                21L,
+                MEMBER_ID,
+                "stepa",
+                TaskMemberRole.owner
+        );
+        var secondViewer = new TaskMemberDto(
+                21L,
+                OWNER_ID,
+                "egor",
+                TaskMemberRole.viewer
+        );
+        List<Long> taskIds = List.of(TASK_ID, 21L);
+        when(taskMemberRepository.findAllByTaskIds(taskIds))
+                .thenReturn(List.of(firstOwner, secondOwner, secondViewer));
+
+        assertEquals(
+                Map.of(TASK_ID, List.of(firstOwner), 21L, List.of(secondOwner, secondViewer)),
+                service.findAllByTaskIds(taskIds, OWNER_ID)
+        );
+        verify(taskMemberRepository).findAllByTaskIds(taskIds);
+        verifyNoMoreInteractions(taskMemberRepository);
+        verifyNoInteractions(taskRepository);
+    }
+
+    // Проверяет отказ, если хотя бы одна запрошенная задача недоступна пользователю
+    @Test
+    void deniesBatchContainingInaccessibleTask() {
+        List<Long> taskIds = List.of(TASK_ID, 21L);
+        when(taskMemberRepository.findAllByTaskIds(taskIds)).thenReturn(
+                List.of(
+                        new TaskMemberDto(
+                                TASK_ID,
+                                OWNER_ID,
+                                "egor",
+                                TaskMemberRole.owner
+                        ),
+                        new TaskMemberDto(
+                                21L,
+                                MEMBER_ID,
+                                "stepa",
+                                TaskMemberRole.owner
+                        )
+                )
+        );
+
+        assertThrows(
+                TaskAccessDeniedException.class, () -> service.findAllByTaskIds(taskIds, OWNER_ID)
+        );
+        verify(taskMemberRepository).findAllByTaskIds(taskIds);
+        verifyNoMoreInteractions(taskMemberRepository);
+        verifyNoInteractions(taskRepository);
+    }
+
+    // Проверяет пакетное чтение администратором без участия в задачах
+    @Test
+    void adminReadsMembersWithoutMembership() {
+        when(userService.findById(OWNER_ID)).thenReturn(
+                new UserDto(
+                        OWNER_ID,
+                        "admin",
+                        "hash",
+                        UserRole.ADMIN,
+                        null
+                )
+        );
+        var member = new TaskMemberDto(
+                TASK_ID,
+                MEMBER_ID,
+                "stepa",
+                TaskMemberRole.owner
+        );
+        when(taskMemberRepository.findAllByTaskIds(List.of(TASK_ID))).thenReturn(List.of(member));
+
+        assertEquals(
+                Map.of(TASK_ID, List.of(member)),
+                service.findAllByTaskIds(List.of(TASK_ID), OWNER_ID)
+        );
+        verifyNoInteractions(taskRepository);
+    }
+
+    // Проверяет отсутствие обращений к БД для пустого списка задач
+    @Test
+    void emptyBatchDoesNotLoadAnything() {
+        assertEquals(Map.of(), service.findAllByTaskIds(List.of(), OWNER_ID));
+
+        verifyNoInteractions(taskMemberRepository, taskRepository, userService);
     }
 
     // Проверяет выдачу участников пользователю с доступом к задаче

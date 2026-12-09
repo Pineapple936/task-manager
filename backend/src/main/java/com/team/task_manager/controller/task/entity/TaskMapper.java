@@ -10,6 +10,7 @@ import com.team.task_manager.controller.task.entity.response.TaskDependencyRespo
 import com.team.task_manager.controller.task.entity.response.TaskDetailsResponse;
 import com.team.task_manager.controller.task.entity.response.TaskListItemResponse;
 import com.team.task_manager.controller.task.entity.response.TaskMemberResponse;
+import com.team.task_manager.controller.task.entity.response.TaskOwnerResponse;
 import com.team.task_manager.jooq.generated.enums.TaskMemberRole;
 import com.team.task_manager.jooq.generated.enums.TaskStatus;
 import com.team.task_manager.repository.task.entity.TaskDto;
@@ -18,6 +19,7 @@ import com.team.task_manager.repository.task.entity.TaskUpdateDto;
 import com.team.task_manager.service.algorithm.AlgorithmResult;
 import com.team.task_manager.service.task.entity.filter.TaskFilterCriteria;
 import java.util.List;
+import java.util.Map;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -58,12 +60,19 @@ public class TaskMapper {
     }
 
     public AlgorithmResponse<List<TaskListItemResponse>> toListResponse(
-            AlgorithmResult<List<TaskDto>> result
+            AlgorithmResult<List<TaskDto>> result,
+            Map<Long, List<TaskMemberDto>> membersByTask,
+            Long currentUserId
     ) {
         return new AlgorithmResponse<>(
                 result.result()
                         .stream()
-                        .map(this::toListItemResponse)
+                        .map(
+                                task -> toListItemResponse(
+                                        task, membersByTask.getOrDefault(task.id(), List.of()),
+                                        currentUserId
+                                )
+                        )
                         .toList(),
                 result.executionTimeMs()
         );
@@ -114,7 +123,9 @@ public class TaskMapper {
     }
 
     public TaskListItemResponse toListItemResponse(
-            TaskDto task
+            TaskDto task,
+            List<TaskMemberDto> members,
+            Long currentUserId
     ) {
         return new TaskListItemResponse(
                 task.id(),
@@ -143,7 +154,31 @@ public class TaskMapper {
                                         tag.ownerUserId()
                                 )
                         )
-                        .toList()
+                        .toList(),
+                members.stream()
+                        .filter(member -> member.role() == TaskMemberRole.owner)
+                        .map(
+                                member -> new TaskOwnerResponse(
+                                        member.userId(),
+                                        member.username()
+                                )
+                        )
+                        .findFirst()
+                        .orElse(null),
+                members.stream()
+                        .filter(
+                                member -> member.userId()
+                                        .equals(currentUserId)
+                        )
+                        .map(
+                                member -> TaskMemberApiRole.valueOf(
+                                        member.role()
+                                                .getLiteral()
+                                )
+                        )
+                        .findFirst()
+                        .orElse(null),
+                members.size()
         );
     }
 

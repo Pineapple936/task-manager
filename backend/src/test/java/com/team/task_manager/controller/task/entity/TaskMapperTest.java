@@ -7,9 +7,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.team.task_manager.controller.task.entity.request.CreateTaskRequest;
 import com.team.task_manager.controller.task.entity.request.UpdateTaskRequest;
 import com.team.task_manager.jooq.generated.enums.TaskStatus;
+import com.team.task_manager.jooq.generated.enums.TaskMemberRole;
 import com.team.task_manager.repository.tag.entity.TagDto;
 import com.team.task_manager.repository.task.entity.TaskDependencyDto;
 import com.team.task_manager.repository.task.entity.TaskDto;
+import com.team.task_manager.repository.task.entity.TaskMemberDto;
 import com.team.task_manager.repository.task.entity.TaskUpdateDto;
 import java.time.OffsetDateTime;
 import org.junit.jupiter.api.Test;
@@ -20,6 +22,53 @@ import org.openapitools.jackson.nullable.JsonNullable;
 
 class TaskMapperTest {
     private final TaskMapper mapper = new TaskMapper();
+
+    // Проверяет владельца по роли участника, а не по автору, и null для роли
+    // постороннего админа
+    @Test
+    void mapsOwnerFromMembershipInsteadOfCreator() {
+        TaskDto task = new TaskDto(
+                1L,
+                99L,
+                "Task",
+                "",
+                5,
+                TaskStatus.planned,
+                null,
+                null,
+                null
+        );
+        var members = java.util.List.of(
+                new TaskMemberDto(
+                        1L,
+                        2L,
+                        "owner",
+                        TaskMemberRole.owner
+                ),
+                new TaskMemberDto(
+                        1L,
+                        3L,
+                        "editor",
+                        TaskMemberRole.editor
+                )
+        );
+
+        var response = mapper.toListItemResponse(task, members, 3L);
+        assertEquals(
+                2L, response.owner()
+                        .id()
+        );
+        assertEquals(
+                "owner", response.owner()
+                        .username()
+        );
+        assertEquals(TaskMemberApiRole.editor, response.currentUserRole());
+        assertEquals(2, response.memberCount());
+        assertNull(
+                mapper.toListItemResponse(task, members, 99L)
+                        .currentUserRole()
+        );
+    }
 
     // Проверяет преобразование статуса API в статус БД
     @Test
@@ -205,7 +254,7 @@ class TaskMapperTest {
                         .name()
         );
         assertEquals(
-                response.tags(), mapper.toListItemResponse(task)
+                response.tags(), mapper.toListItemResponse(task, java.util.List.of(), 2L)
                         .tags()
         );
     }
