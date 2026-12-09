@@ -475,6 +475,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
   const adminUserId = user.role === 'ADMIN' ? user.id : null;
   const [tasks, setTasks] = useState([]);
   const [allTasks, setAllTasks] = useState([]);
+  const [listReady, setListReady] = useState(false);
   const [tags, setTags] = useState([]);
   const [details, setDetails] = useState(null);
   const [detailSection, setDetailSection] = useState('note');
@@ -529,6 +530,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
       const list = filtered || all;
       const matchedIds = matches && new Set(matches.tasks.map(task => task.id));
       setAllTasks(all.tasks);
+      setListReady(true);
       setTasks(matchedIds ? list.tasks.filter(task => matchedIds.has(task.id)) : list.tasks);
       setTimings({ listLabel, list: list.executionTimeMs, search: matches?.executionTimeMs });
     } catch (err) {
@@ -732,11 +734,15 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
 
   return <main className="workspace stack">
     <header className="row heading"><strong>Taskflow</strong><span>{user.username}</span><button className="secondary" onClick={onLogout}>Выйти</button></header>
-    <nav aria-label="Разделы" className="row">{Object.entries({ tasks: 'Задачи', plan: 'Рекомендуемый порядок', top: 'Высший приоритет', stats: 'Статистика' }).map(([key, title]) =>
-      <button key={key} aria-pressed={tab === key} className={tab === key ? '' : 'secondary'} onClick={() => onTabChange(key)}>{title}</button>)}</nav>
+    {(allTasks.length > 0 || tab !== 'tasks') && <nav aria-label="Разделы" className="row">{Object.entries({ tasks: 'Задачи', plan: 'Рекомендуемый порядок', top: 'Высший приоритет', stats: 'Статистика' }).map(([key, title]) =>
+      <button key={key} aria-pressed={tab === key} className={tab === key ? '' : 'secondary'} onClick={() => onTabChange(key)}>{title}</button>)}</nav>}
     {error && !details && <p role="alert">{error}</p>}
     {tab !== 'tasks' ? <Insights key={tab} tab={tab} onOpenTask={open} adminUserId={adminUserId} /> : <>
-      <section className="panel task-tools" aria-labelledby="tasks-heading">
+      {!listReady ? <p role="status">Загружаю задачи…</p> : !allTasks.length ? <section className="panel empty-tasks">
+        <svg className="empty-icon" viewBox="0 0 80 80" aria-hidden="true"><rect x="16" y="12" width="48" height="60" rx="8" fill="none" stroke="currentColor" strokeWidth="3"/><rect x="29" y="7" width="22" height="12" rx="4" fill="currentColor"/><path d="M25 33h6m6 0h18M25 45h6m6 0h18M25 57h6m6 0h18" stroke="currentColor" strokeWidth="3" strokeLinecap="round"/><circle cx="63" cy="62" r="12" fill="currentColor"/><path d="M57 62h12m-6-6v12" stroke="white" strokeWidth="2"/></svg>
+        <h1>У вас пока нет задач</h1><p>Создайте свою первую задачу или загрузите существующие задачи из файла, чтобы начать работу.</p>
+        <div className="row empty-actions"><button onClick={() => setEditor({ task: null })}>+ Добавить задачу</button><label className="import-action">Загрузить CSV / JSON<input type="file" accept=".csv,.json" disabled={busy} onChange={event => { const file = event.target.files[0]; if (file) { const data = new FormData(); data.append('file', file); mutate('/tasks/import', 'POST', data); } event.target.value = ''; }} /></label></div>
+      </section> : <section className="panel task-tools" aria-labelledby="tasks-heading">
         <div className="row heading task-tools-header">
           <h1 id="tasks-heading">Задачи</h1>
           <div className="row task-tools-actions">
@@ -802,9 +808,9 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
           <ExecutionTime label={timings.listLabel} value={timings.list} />
           <ExecutionTime label="Поиск по дереву" value={timings.search} />
         </div>}
-      </section>
+      </section>}
       {editor && <TaskForm key={editor.task?.id || 'new'} task={editor.task} onSave={save} onCancel={() => setEditor(null)} />}
-      {!tasks.length && <p>Задачи не найдены.</p>}
+      {listReady && allTasks.length > 0 && !tasks.length && <p className="panel">По выбранным условиям задачи не найдены.</p>}
       {tasks.map(task => {
         const expanded = details?.id === task.id;
         const role = expanded ? details.members.find(member => member.userId === user.id)?.role : taskRoles[task.id];

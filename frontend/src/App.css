@@ -26,7 +26,7 @@ h2 { font-size: 23px; overflow-wrap: anywhere; }
 h3 { font-size: 19px; }
 .workspace { width: min(1100px, calc(100% - 32px)); margin: auto; padding: 24px 0 48px; }
 .stack { display: grid; gap: 14px; }
-.taskflow-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .heading { justify-content: space-between; }
 .heading strong { color: #92225d; font-size: 24px; }
 .panel { border: 1px solid #f0bfd7; padding: clamp(16px, 4vw, 28px); background: #fff; border-radius: 18px; box-shadow: 0 6px 22px #8f275e12; }
@@ -88,7 +88,27 @@ select.task-status option {
 }
 
 /* Небольшое окно выбора зависимости поверх списка. */
+.link-dialog {
+  width: min(460px, calc(100% - 32px));
+  color: inherit;
+}
+
+.link-dialog::backdrop {
+  background: #48243d60;
+}
+
 /* Форма поверх списка. На узком экране поля располагаются друг под другом. */
+.task-form-dialog {
+  width: min(490px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  overflow: auto;
+  color: inherit;
+}
+
+.task-form-dialog::backdrop {
+  background: #48243d60;
+}
+
 .task-form-fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
@@ -258,9 +278,16 @@ button.quick-field {
 [role='alert'] { padding: 12px; border: 1px solid #e6a1b9; border-radius: 10px; background: #ffe4ed; color: #811947; }
 @media (max-width: 540px) {
   .workspace { width: calc(100% - 24px); }
-  .taskflow-row select { max-width: 100%; }
+  .row select { max-width: 100%; }
 }
 
+.task-details-dialog {
+  width: min(620px, calc(100% - 32px));
+  max-height: 85dvh;
+  overflow: auto;
+  color: inherit;
+}
+.task-details-dialog::backdrop { background: #48243d60; }
 .task-details-header { justify-content: space-between; }
 .task-details-header h2 { flex: 1 1 12ch; min-width: 0; }
 .task-details-nav { padding-bottom: 12px; border-bottom: 1px solid #efcede; }
@@ -290,25 +317,7 @@ button.task-title-link, button.task-title-link:hover:not(:disabled) {
   padding: 4px 10px;
 }
 
-.task-tools-empty .task-tools-header { padding-bottom: 0; border-bottom: 0; }
-
-/* Bootstrap оформляет рамку и содержимое. dialog управляет фокусом и Escape. */
-.taskflow-modal {
-  inset: 0;
-  margin: auto;
-  height: fit-content;
-  width: min(620px, calc(100% - 32px));
-  max-height: 85dvh;
-  padding: 0;
-  border: 0;
-  border-radius: 12px;
-  overflow: auto;
-  color: inherit;
-}
-.taskflow-modal[open] { display: block; }
-.taskflow-modal::backdrop { background: #48243d60; }
-.taskflow-modal .modal-dialog { max-width: none; margin: 0; }
-.taskflow-modal .modal-content { border: 0; }
-.taskflow-modal .modal-body { padding: clamp(16px, 4vw, 24px); }
-button.task-danger { border-color: #9c1931; background: #a81d37; color: #fff; }
-button.task-danger:hover:not(:disabled) { background: #811127; }
+.empty-tasks { min-height: 390px; display:grid; justify-items:center; align-content:center; gap:18px; text-align:center; }
+.empty-tasks p { max-width: 410px; color:#72596a; }
+.empty-icon { width:88px; height:88px; padding:7px; color:#92225d; background:#f8e4ef; border-radius:24px; }
+.empty-actions { justify-content:center; }
