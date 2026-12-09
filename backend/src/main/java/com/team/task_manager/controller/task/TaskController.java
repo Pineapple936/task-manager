@@ -14,6 +14,7 @@ import com.team.task_manager.repository.task.entity.TaskDto;
 import com.team.task_manager.service.security.entity.AuthenticatedUser;
 import com.team.task_manager.service.task.TaskMemberService;
 import com.team.task_manager.service.task.TaskService;
+import com.team.task_manager.service.task.TaskImportService;
 import com.team.task_manager.service.task.entity.sort.TopNAlgorithm;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
@@ -45,7 +46,7 @@ public class TaskController {
     private final TaskService taskService;
     private final TaskMemberService taskMemberService;
     private final TaskMapper taskMapper;
-    private final TaskImportReader taskImportReader;
+    private final TaskImportService taskImportService;
 
     @PostMapping(
             value = "/import",
@@ -58,11 +59,7 @@ public class TaskController {
             @AuthenticationPrincipal
             AuthenticatedUser user
     ) {
-        var tasks = taskImportReader.read(file)
-                .stream()
-                .map(taskMapper::toCreateDto)
-                .toList();
-        taskService.createAll(tasks, user.id());
+        taskImportService.importTasks(file, user.id());
     }
 
     @GetMapping

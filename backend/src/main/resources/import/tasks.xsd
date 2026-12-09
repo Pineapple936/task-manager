@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+    <xs:simpleType name="taskName">
+        <xs:restriction base="xs:string">
+            <xs:maxLength value="255"/>
+            <xs:pattern value="[\s\S]*\S[\s\S]*"/>
+        </xs:restriction>
+    </xs:simpleType>
+    <xs:simpleType name="taskDescription">
+        <xs:restriction base="xs:string">
+            <xs:maxLength value="5000"/>
+        </xs:restriction>
+    </xs:simpleType>
+    <xs:simpleType name="taskPriority">
+        <xs:restriction base="xs:int">
+            <xs:minInclusive value="0"/>
+            <xs:maxInclusive value="10"/>
+        </xs:restriction>
+    </xs:simpleType>
+    <xs:simpleType name="taskDuration">
+        <xs:restriction base="xs:int">
+            <xs:minInclusive value="1"/>
+        </xs:restriction>
+    </xs:simpleType>
+    <xs:element name="name" type="taskName"/>
+    <xs:element name="description" type="taskDescription" nillable="true"/>
+    <xs:element name="priority" type="taskPriority"/>
+    <xs:element name="deadline" type="xs:dateTime" nillable="true"/>
+    <xs:element name="estimatedDurationMinutes" type="taskDuration" nillable="true"/>
+    <xs:element name="task">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element ref="name"/>
+                <xs:element ref="description"/>
+                <xs:element ref="priority"/>
+                <xs:element ref="deadline"/>
+                <xs:element ref="estimatedDurationMinutes"/>
+            </xs:sequence>
+        </xs:complexType>
+    </xs:element>
+</xs:schema>

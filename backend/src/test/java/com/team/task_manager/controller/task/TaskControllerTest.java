@@ -29,6 +29,7 @@ import com.team.task_manager.service.security.entity.AuthenticatedUser;
 import com.team.task_manager.repository.user.entity.UserRole;
 import com.team.task_manager.service.task.TaskMemberService;
 import com.team.task_manager.service.task.TaskService;
+import com.team.task_manager.service.task.TaskImportService;
 import com.team.task_manager.service.task.entity.filter.TaskFilterCriteria;
 import com.team.task_manager.service.task.entity.sort.SortDirection;
 import com.team.task_manager.service.task.entity.sort.TaskSortField;
@@ -65,7 +66,7 @@ class TaskControllerTest {
                 taskService,
                 taskMemberService,
                 new TaskMapper(),
-                mock(TaskImportReader.class)
+                mock(TaskImportService.class)
         );
         JacksonConfig config = new JacksonConfig();
         var builder = JsonMapper.builder()

@@ -10,6 +10,7 @@ import com.team.task_manager.controller.task.entity.TaskMapper;
 import com.team.task_manager.controller.task.entity.request.CreateTaskRequest;
 import com.team.task_manager.jooq.generated.enums.TaskMemberRole;
 import com.team.task_manager.jooq.generated.enums.TaskStatus;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
 import org.jooq.DSLContext;
@@ -20,11 +21,14 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.mock.web.MockMultipartFile;
 
 @SpringBootTest
 class TaskImportTransactionTest {
     @Autowired
     private TaskService taskService;
+    @Autowired
+    private TaskImportService taskImportService;
     @Autowired
     private TaskMapper taskMapper;
     @Autowired
@@ -57,34 +61,43 @@ class TaskImportTransactionTest {
     // Проверяет сохранение всех импортированных задач и владельцев в БД
     @Test
     void savesAllTasksAndTheirOwners() {
-        var first = taskMapper.toCreateDto(
-                new CreateTaskRequest(
-                        "Первая",
-                        null,
-                        0,
-                        null,
-                        90
-                )
+        taskImportService.importTasks(
+                new MockMultipartFile(
+                        "file",
+                        "tasks.json",
+                        "application/json",
+                        """
+                                [{"name":"Первая","description":null,"priority":0,"deadline":null,"estimatedDurationMinutes":90},
+                                 {"name":"Вторая","description":null,"priority":10,"deadline":null,"estimatedDurationMinutes":null}]
+                                """
+                                .getBytes(StandardCharsets.UTF_8)
+                ), userId
         );
-        var second = taskMapper.toCreateDto(
-                new CreateTaskRequest(
-                        "Вторая",
-                        null,
-                        10,
-                        null,
-                        null
-                )
-        );
-        taskService.createAll(List.of(first, second), userId);
 
         var tasks = dsl.selectFrom(TASKS)
                 .where(TASKS.CREATED_BY_USER_ID.eq(userId))
                 .fetch();
         assertEquals(2, tasks.size());
-        assertEquals(90, tasks.stream().filter(task -> task.getName().equals("Первая"))
-                .findFirst().orElseThrow().getEstimatedDurationMinutes());
-        assertNull(tasks.stream().filter(task -> task.getName().equals("Вторая"))
-                .findFirst().orElseThrow().getEstimatedDurationMinutes());
+        assertEquals(
+                90, tasks.stream()
+                        .filter(
+                                task -> task.getName()
+                                        .equals("Первая")
+                        )
+                        .findFirst()
+                        .orElseThrow()
+                        .getEstimatedDurationMinutes()
+        );
+        assertNull(
+                tasks.stream()
+                        .filter(
+                                task -> task.getName()
+                                        .equals("Вторая")
+                        )
+                        .findFirst()
+                        .orElseThrow()
+                        .getEstimatedDurationMinutes()
+        );
         assertTrue(
                 tasks.stream()
                         .allMatch(task -> task.getStatus() == TaskStatus.planned)
