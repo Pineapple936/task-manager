@@ -126,6 +126,12 @@ function Auth({ onLogin, register, onSwitch }) {
   </form></main>;
 }
 
+function localDateTime(value) {
+  if (!value) return '';
+  const date = new Date(value);
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+
 function TaskForm({ task, onSave, onCancel }) {
   const dialog = useRef(null);
   const [busy, setBusy] = useState(false);
@@ -144,10 +150,9 @@ function TaskForm({ task, onSave, onCancel }) {
     const name = form.get('name').trim();
     if (!name) { setError('Введи название задачи.'); return; }
     const values = { name, description: form.get('description') };
-    if (!task) {
-      values.priority = Number(form.get('priority'));
-      values.deadline = form.get('deadline') ? new Date(form.get('deadline')).toISOString() : null;
-    }
+    values.priority = Number(form.get('priority'));
+    values.deadline = task && form.get('deadline') === localDateTime(task.deadline) ? task.deadline : form.get('deadline') ? new Date(form.get('deadline')).toISOString() : null;
+    values.status = form.get('status');
     // Передаём только изменённые поля, чтобы сохранить остальные правки коллег.
     const changes = task
       ? Object.fromEntries(Object.entries(values).filter(([key, value]) => value !== task[key]))
@@ -159,13 +164,14 @@ function TaskForm({ task, onSave, onCancel }) {
   return <dialog ref={dialog} className="panel task-form-dialog" aria-labelledby="task-form-title"
     onCancel={event => { event.preventDefault(); if (!busy) onCancel(); }}>
     <form className="stack" onSubmit={submit}>
-      <h2 id="task-form-title">{task ? 'Редактирование заметки' : 'Новая задача'}</h2>
+      <h2 id="task-form-title">{task ? 'Редактирование задачи' : 'Новая задача'}</h2>
       <label>Название<input name="name" defaultValue={task?.name} maxLength={255} required /></label>
-      <label>Текст заметки<textarea name="description" defaultValue={task?.description} maxLength={5000} rows={3} /></label>
-      {!task && <div className="task-form-fields">
-        <label>Приоритет<input name="priority" type="number" min="0" max="10" defaultValue={5} required /></label>
-        <label>Срок<input name="deadline" type="datetime-local" /></label>
-      </div>}
+      <label>Описание<textarea name="description" defaultValue={task?.description} maxLength={5000} rows={3} /></label>
+      <div className="task-form-fields">
+        <label>Приоритет<input name="priority" type="number" min="0" max="10" defaultValue={task?.priority ?? 5} required /></label>
+        <label>Срок<input name="deadline" type="datetime-local" defaultValue={localDateTime(task?.deadline)} /></label>
+        <label>Статус<select name="status" defaultValue={task?.status || 'planned'}>{Object.entries(statuses).map(([key,title]) => <option key={key} value={key}>{title}</option>)}</select></label>
+      </div>
       {error && <p role="alert">{error}</p>}
       <div className="row">
         <button disabled={busy}>{busy ? 'Сохраняю…' : 'Сохранить'}</button>
@@ -413,64 +419,6 @@ function LinkDialog({ task, allTasks, onClose, onLinked }) {
   </dialog>;
 }
 
-function QuickFieldDialog({ task, field, onClose, onSaved }) {
-  const dialog = useRef(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const isPriority = field === 'priority';
-  const title = isPriority ? 'Изменить приоритет' : 'Изменить срок';
-  const deadline = task.deadline ? new Date(task.deadline) : null;
-  const localDeadline = deadline
-    ? new Date(deadline.getTime() - deadline.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
-    : '';
-  const initialValue = isPriority ? String(task.priority) : localDeadline;
-  const [value, setValue] = useState(initialValue);
-
-  useEffect(() => {
-    const element = dialog.current;
-    element.showModal();
-    return () => element.close();
-  }, []);
-
-  async function submit(event) {
-    event.preventDefault();
-    if (busy) return;
-    if (value === initialValue) { onClose(); return; }
-    setBusy(true);
-    setError('');
-    try {
-      // PATCH меняет только выбранное поле, пустой срок удаляется через null.
-      const newValue = isPriority ? Number(value) : value ? new Date(value).toISOString() : null;
-      await api('/tasks/' + task.id, 'PATCH', { [field]: newValue });
-    } catch (err) {
-      setError(err.status === 403 ? 'Менять задачу может её владелец или редактор.' : err.message);
-      setBusy(false);
-      return;
-    }
-    onSaved(task.id);
-  }
-
-  return <dialog ref={dialog} className="panel link-dialog" aria-labelledby="quick-field-title"
-    onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
-    <form className="stack" onSubmit={submit}>
-      <h2 id="quick-field-title">{title}</h2>
-      <p>{task.name}</p>
-      {isPriority
-        ? <label>Приоритет от 0 до 10<input type="number" min="0" max="10" step="1" required
-            disabled={busy} value={value} onChange={event => setValue(event.target.value)} /></label>
-        : <label>Дата и время<input type="datetime-local" value={value} disabled={busy}
-            onChange={event => setValue(event.target.value)} /></label>}
-      {!isPriority && value && <div><button type="button" className="secondary" disabled={busy}
-        onClick={() => setValue('')}>Убрать срок</button></div>}
-      {error && <p role="alert">{error}</p>}
-      <div className="row">
-        <button disabled={busy}>{busy ? 'Сохраняю…' : 'Сохранить'}</button>
-        <button type="button" className="secondary" disabled={busy} onClick={onClose}>Отмена</button>
-      </div>
-    </form>
-  </dialog>;
-}
-
 function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute }) {
   const adminUserId = user.role === 'ADMIN' ? user.id : null;
   const [tasks, setTasks] = useState([]);
@@ -481,7 +429,6 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
   const [detailSection, setDetailSection] = useState('note');
   const detailRequest = useRef(0);
   const [linkTask, setLinkTask] = useState(null);
-  const [quickEdit, setQuickEdit] = useState(null);
   const [editor, setEditor] = useState(null);
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('');
@@ -593,43 +540,6 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
     finally { setBusy(false); }
   }
 
-  async function changeStatus(task, nextStatus) {
-    if (busy || nextStatus === task.status) return;
-    setBusy(true);
-    setStatusFeedback({ id: task.id, message: 'Сохраняю статус…' });
-    try {
-      await api('/tasks/' + task.id, 'PATCH', { status: nextStatus });
-    } catch (err) {
-      const unfinished = task.dependencies.filter(dep => dep.status !== 'completed');
-      let message = err.message;
-      if (err.code === 'TASK_COMPLETION_BLOCKED') {
-        message = unfinished.length
-          ? 'Сначала выполни: ' + unfinished.map(dep => dep.name).join(', ') + '.'
-          : 'Сначала выполни все зависимости задачи.';
-      } else if (err.status === 403) {
-        message = 'Менять статус может владелец или редактор задачи.';
-      }
-      setStatusFeedback({ id: task.id, message, error: true });
-      setBusy(false);
-      return;
-    }
-
-    // Показываем новый статус после ответа сервера, даже если обновление списка задержится.
-    const applyStatus = items => items.map(item => item.id === task.id ? { ...item, status: nextStatus } : item);
-    setTasks(items => applyStatus(items).filter(item => !status || item.status === status));
-    setAllTasks(applyStatus);
-    setStatusFeedback({ id: task.id, message: 'Статус сохранён.', success: true });
-    try {
-      await load();
-      if (details) {
-        const fresh = await api('/tasks/' + details.id);
-        setDetails(current => current?.id === fresh.id ? fresh : current);
-      }
-    } catch (err) {
-      setError('Статус сохранён, но обновить данные не удалось: ' + err.message);
-    } finally { setBusy(false); }
-  }
-
   async function open(id, section = 'note') {
     setDetailSection(section);
     onTaskRoute(id);
@@ -686,13 +596,12 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
         setPermissionFeedback({ id: task.id, message: 'Не удалось подтвердить права на изменение этой задачи.' });
         return;
       }
-      if (action === 'edit' || action === 'priority' || action === 'deadline') {
+      if (action === 'edit') {
         // При повторном редактировании не показываем результат прошлой операции.
         setStatusFeedback(current => current?.id === task.id ? null : current);
       }
       if (action === 'edit') setEditor({ task: full });
       if (action === 'link') setLinkTask(task);
-      if (action === 'priority' || action === 'deadline') setQuickEdit({ task, field: action });
       if (action === 'delete' && window.confirm('Удалить задачу?')) {
         await mutate('/tasks/' + task.id, 'DELETE');
       }
@@ -712,22 +621,19 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
     }
   }
 
-  async function refreshAfterQuickEdit(id) {
-    setQuickEdit(null);
-    setError('');
-    try {
-      await load();
-      if (details?.id === id) setDetails(await api('/tasks/' + id));
-    } catch (err) {
-      setError('Изменение сохранено. Не удалось обновить список: ' + err.message);
-    }
-  }
-
   async function save(values) {
     if (editor.task) {
-      await api('/tasks/' + editor.task.id, 'PATCH', values);
+      if (Object.keys(values).length) await api('/tasks/' + editor.task.id, 'PATCH', values);
+      if (values.status) setStatusFeedback({ id: editor.task.id, message: 'Статус сохранён.', success: true });
       if (details?.id === editor.task.id) setDetails(await api('/tasks/' + editor.task.id));
-    } else await api('/tasks', 'POST', values);
+    } else {
+      const { status: nextStatus, ...createValues } = values;
+      const created = await api('/tasks', 'POST', createValues);
+      if (nextStatus !== 'planned') {
+        try { await api('/tasks/' + created.id, 'PATCH', { status: nextStatus }); }
+        catch (err) { setError('Задача создана, но статус не сохранён: ' + err.message); }
+      }
+    }
     setEditor(null);
     load().catch(err => setError(err.message));
   }
@@ -820,28 +726,10 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
               disabled={busy} onClick={() => open(task.id)}>{task.name}</button></h2>
             {roleLabels[role] && <span className="task-role">Твоя роль: {roleLabels[role]}</span>}
           </div>
-          <div className="row">
-              <button type="button" className="secondary quick-field" disabled={busy || checkingPermission !== null}
-                aria-label={'Изменить приоритет задачи ' + task.name}
-                onClick={() => runCardAction(task, 'priority')}>Приоритет {task.priority}</button>
-              <button type="button" className="secondary quick-field" disabled={busy || checkingPermission !== null}
-                aria-label={'Изменить срок задачи ' + task.name}
-                onClick={() => runCardAction(task, 'deadline')}>
-                {task.deadline ? 'Срок: ' + new Date(task.deadline).toLocaleString('ru-RU') : 'Без срока · назначить'}
-              </button>
-          </div>
-          <div className="row">
-            <span className="status-label">Статус</span>
-            {role === 'viewer' ? (
-              <TaskStatus status={task.status} />
-            ) : (
-              <select className={`task-status task-status-${task.status}`}
-                aria-label={'Изменить статус задачи ' + task.name}
-                value={task.status} disabled={busy}
-                onChange={event => changeStatus(task, event.target.value)}>
-                {Object.entries(statuses).map(([key, title]) => <option key={key} value={key}>{title}</option>)}
-              </select>
-            )}
+          <div className="row task-card-meta">
+            <span className="task-role">Приоритет {task.priority}</span>
+            <span>{task.deadline ? 'Срок: ' + new Date(task.deadline).toLocaleString('ru-RU') : 'Без срока'}</span>
+            <TaskStatus status={task.status} />
             {statusFeedback?.id === task.id && <p role={statusFeedback.error ? 'alert' : 'status'} className="status-feedback">
               {statusFeedback.message}
             </p>}
@@ -855,12 +743,12 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
           </div>}
           <div className="row">{task.tags.map(tag => <span className="tag" key={tag.id}>{tag.name}</span>)}</div>
           <div className="row">
+            {role !== 'viewer' && <><button type="button" className="secondary link-action" disabled={busy || checkingPermission !== null}
+              onClick={() => runCardAction(task, 'link')}>↗ Связать</button>
             <button type="button" className="secondary" disabled={busy || checkingPermission !== null}
-              onClick={() => runCardAction(task, 'link')}>Связать</button>
-            <button type="button" className="secondary" disabled={busy || checkingPermission !== null}
-              onClick={() => runCardAction(task, 'edit')}>Изменить название и текст</button>
-            <button type="button" className="secondary" disabled={busy || checkingPermission !== null}
-              onClick={() => runCardAction(task, 'delete')}>Удалить</button>
+              onClick={() => runCardAction(task, 'edit')}>✎ Изменить</button></>}
+            {role !== 'viewer' && role !== 'editor' && <button type="button" className="danger-action" disabled={busy || checkingPermission !== null}
+              onClick={() => runCardAction(task, 'delete')}>Удалить</button>}
           </div>
           {checkingPermission === task.id && <p role="status">Проверяю права…</p>}
           {permissionFeedback?.id === task.id && <p role="alert">{permissionFeedback.message}</p>}
@@ -871,8 +759,6 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
       mutate={mutate} busy={busy} error={error} initialSection={detailSection} onClose={closeDetails} onOpenTask={open} />}
     {linkTask && <LinkDialog task={linkTask} allTasks={allTasks}
       onClose={() => setLinkTask(null)} onLinked={refreshAfterLink} />}
-    {quickEdit && <QuickFieldDialog task={quickEdit.task} field={quickEdit.field}
-      onClose={() => setQuickEdit(null)} onSaved={refreshAfterQuickEdit} />}
   </main>;
 }
 

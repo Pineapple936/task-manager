@@ -321,3 +321,8 @@ button.task-title-link, button.task-title-link:hover:not(:disabled) {
 .empty-tasks p { max-width: 410px; color:#72596a; }
 .empty-icon { width:88px; height:88px; padding:7px; color:#92225d; background:#f8e4ef; border-radius:24px; }
 .empty-actions { justify-content:center; }
+
+.task-card-meta { color:#594451; font-size:.92rem; }
+button.danger-action { background:#a62839; border-color:#a62839; color:white; }
+button.danger-action:hover:not(:disabled) { background:#862032; }
+button.link-action { color:#235477; border-color:#8baaba; background:#f2f8fb; }
