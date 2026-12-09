@@ -419,6 +419,17 @@ function LinkDialog({ task, allTasks, onClose, onLinked }) {
   </dialog>;
 }
 
+function ConfirmDialog({ title, message, onConfirm, onClose }) {
+  const ref = useRef(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => { const dialog = ref.current; dialog.showModal(); return () => dialog.close(); }, []);
+  return <dialog ref={ref} className="panel link-dialog" aria-labelledby="confirm-title" onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
+    <div className="stack"><h2 id="confirm-title">{title}</h2><p>{message}</p>{error && <p role="alert">{error}</p>}
+    <div className="row"><button autoFocus className="secondary" disabled={busy} onClick={onClose}>Отмена</button><button className="danger-action" disabled={busy} onClick={async () => { setBusy(true); setError(''); try { await onConfirm(); onClose(); } catch (err) { setError(err.message); } finally { setBusy(false); } }}>{busy ? 'Удаляю…' : 'Удалить'}</button></div></div>
+  </dialog>;
+}
+
 function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute }) {
   const adminUserId = user.role === 'ADMIN' ? user.id : null;
   const [tasks, setTasks] = useState([]);
@@ -429,6 +440,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
   const [detailSection, setDetailSection] = useState('note');
   const detailRequest = useRef(0);
   const [linkTask, setLinkTask] = useState(null);
+  const [deleteTask, setDeleteTask] = useState(null);
   const [editor, setEditor] = useState(null);
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('');
@@ -602,9 +614,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
       }
       if (action === 'edit') setEditor({ task: full });
       if (action === 'link') setLinkTask(task);
-      if (action === 'delete' && window.confirm('Удалить задачу?')) {
-        await mutate('/tasks/' + task.id, 'DELETE');
-      }
+      if (action === 'delete') setDeleteTask(task);
     } catch (err) {
       setPermissionFeedback({ id: task.id, message: err.message });
     } finally { setCheckingPermission(null); }
@@ -757,6 +767,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
     </>}
     {details && <TaskDetails key={details.id} task={details} tags={tags} user={user}
       mutate={mutate} busy={busy} error={error} initialSection={detailSection} onClose={closeDetails} onOpenTask={open} />}
+    {deleteTask && <ConfirmDialog title="Удаление задачи" message={'Удалить задачу «' + deleteTask.name + '»? Это действие нельзя отменить.'} onClose={() => setDeleteTask(null)} onConfirm={async () => { await api('/tasks/' + deleteTask.id, 'DELETE'); if (details?.id === deleteTask.id) closeDetails(); load().catch(err => setError(err.message)); }} />}
     {linkTask && <LinkDialog task={linkTask} allTasks={allTasks}
       onClose={() => setLinkTask(null)} onLinked={refreshAfterLink} />}
   </main>;
