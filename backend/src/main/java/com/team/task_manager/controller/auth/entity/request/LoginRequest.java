@@ -10,6 +10,10 @@ public record LoginRequest(
                 max = 50,
                 message = "Имя пользователя должно содержать не больше 50 символов"
         )
+        @Pattern(
+                regexp = "[^\\x00]*",
+                message = "Текст не должен содержать нулевой символ"
+        )
         String username,
         @NotBlank(message = "Пароль не должен быть пустым")
         @Size(
@@ -23,4 +27,9 @@ public record LoginRequest(
         )
         String password
 ) {
+    public LoginRequest {
+        if (username != null) {
+            username = username.strip();
+        }
+    }
 }

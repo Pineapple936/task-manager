@@ -6,6 +6,7 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.time.OffsetDateTime;
 
@@ -15,10 +16,18 @@ public record UpdateTaskRequest(
                 max = 255,
                 message = "Название должно содержать не больше 255 символов"
         )
+        @Pattern(
+                regexp = "[^\\x00]*",
+                message = "Текст не должен содержать нулевой символ"
+        )
         String name,
         @Size(
                 max = 5000,
                 message = "Описание должно содержать не больше 5000 символов"
+        )
+        @Pattern(
+                regexp = "[^\\x00]*",
+                message = "Текст не должен содержать нулевой символ"
         )
         String description,
         @NotNull(message = "Приоритет обязателен")
@@ -37,4 +46,9 @@ public record UpdateTaskRequest(
         @Positive(message = "Длительность должна быть положительным числом минут")
         Integer estimatedDurationMinutes
 ) {
+    public UpdateTaskRequest {
+        if (name != null) {
+            name = name.strip();
+        }
+    }
 }

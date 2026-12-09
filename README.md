@@ -129,7 +129,7 @@ flowchart LR
 | --- | --- |
 | `POST /auth/register`, `POST /auth/login` | Регистрация и вход. |
 | `GET /tasks`, `GET /tasks/search` | Список задач и поиск по названию. |
-| `POST /tasks`, `PATCH /tasks/{taskId}`, `DELETE /tasks/{taskId}` | Создание, изменение и удаление задачи. |
+| `POST /tasks`, `PUT /tasks/{taskId}`, `DELETE /tasks/{taskId}` | Создание, полная замена редактируемых полей и удаление задачи. |
 | `POST /tasks/import` | Загрузка файла CSV или JSON. |
 | `GET /tasks/recommended`, `GET /tasks/top-priority` | Рекомендации и подбор задач с высшим приоритетом. |
 | `GET /statistics/task` | Статистика по задачам. |

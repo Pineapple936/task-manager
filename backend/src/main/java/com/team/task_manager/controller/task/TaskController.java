@@ -19,6 +19,8 @@ import com.team.task_manager.service.task.entity.sort.TopNAlgorithm;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+import jakarta.validation.constraints.Pattern;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -366,6 +368,14 @@ public class TaskController {
             AuthenticatedUser user,
             @RequestParam("name")
             @NotBlank
+            @Size(
+                    max = 255,
+                    message = "Поисковый запрос должен содержать не больше 255 символов"
+            )
+            @Pattern(
+                    regexp = "[^\\x00]*",
+                    message = "Текст не должен содержать нулевой символ"
+            )
             String query
     ) {
         var result = taskService.searchTasks(user.id(), query);

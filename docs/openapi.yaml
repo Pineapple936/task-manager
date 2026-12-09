@@ -12,6 +12,9 @@ info:
     Неожиданная ошибка сервера возвращает 500 (INTERNAL_ERROR) без внутренних подробностей.
     Эти ошибки используют схему ErrorResponse.
     После удаления пользователя его прежние сессии теряют доступ при следующем запросе.
+    Логины и названия задач и тегов нормализуются через String.strip() до проверки длины.
+    Пароли, описания и поисковые подстроки не обрезаются. Нулевой символ U+0000
+    запрещён в этих текстовых полях и поисковых запросах.
 servers:
   - url: /
 security:
@@ -179,10 +182,11 @@ paths:
         - name: query
           in: query
           required: true
-          description: Непустая подстрока логина
+          description: Непустая подстрока логина, до 50 символов, без U+0000; пробелы значимы
           schema:
             type: string
             minLength: 1
+            maxLength: 50
             pattern: '\S'
           example: gor
       responses:
@@ -248,9 +252,10 @@ paths:
         - name: query
           in: query
           required: false
-          description: Подстрока названия без учёта регистра; пустое или пробельное значение не ограничивает список
+          description: Подстрока названия до 255 символов без U+0000; пустое или пробельное значение не ограничивает список
           schema:
             type: string
+            maxLength: 255
           example: отчёт
         - $ref: '#/components/parameters/StatusFilter'
         - $ref: '#/components/parameters/PriorityFilter'
@@ -442,12 +447,13 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/TaskNotFound'
-    patch:
-      summary: Изменить любую задачу
+    put:
+      summary: Полностью заменить редактируемые поля любой задачи
       description: |
         Доступно только ADMIN, участие в задаче не требуется.
-        Используются правила частичного обновления PATCH /tasks/{taskId}: неуказанные поля сохраняются,
-        явный null у deadline удаляет срок. Владельца этим запросом изменить нельзя.
+        Используются правила полной замены PUT /tasks/{taskId}: name, priority и status обязательны.
+        Отсутствие или null у description очищает описание, у deadline удаляет срок,
+        у estimatedDurationMinutes удаляет оценку длительности. Владельца этим запросом изменить нельзя.
         Завершение разрешено только после выполнения всех прямых зависимостей.
       operationId: updateAdminTask
       requestBody:
@@ -642,10 +648,11 @@ paths:
         - name: name
           in: query
           required: true
-          description: Непустая подстрока названия задачи
+          description: Непустая подстрока названия задачи, до 255 символов, без U+0000; пробелы значимы
           schema:
             type: string
             minLength: 1
+            maxLength: 255
             pattern: '\S'
           example: чёт
       responses:
@@ -777,13 +784,15 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/TaskNotFound'
-    patch:
-      summary: Частично изменить задачу
+    put:
+      summary: Полностью заменить редактируемые поля задачи
       description: >-
-        Передаются только поля, которые нужно изменить. Неуказанные поля не
-        перезаписываются, в том числе при одновременном редактировании разных полей
-        участниками. При изменении одного поля сохраняется значение из последней
-        записи. Пустой объект не изменяет задачу. Изменение доступно владельцу, редактору
+        name, priority и status обязательны. Все редактируемые поля заменяются целиком:
+        отсутствие или null у description сохраняет пустую строку, у deadline удаляет срок,
+        у estimatedDurationMinutes удаляет оценку длительности. Пустой объект отклоняется.
+        ID, автор, дата создания, участники, теги и зависимости сохраняются.
+        При одновременном редактировании сохраняется весь набор полей из последней записи.
+        Изменение доступно владельцу, редактору
         и администратору, которому участие в задаче не требуется.
         Установить статус completed можно только после выполнения всех прямых
         зависимостей задачи. Иначе возвращается 409 с кодом TASK_COMPLETION_BLOCKED.
@@ -1362,7 +1371,7 @@ components:
           type: string
           minLength: 1
           maxLength: 50
-          description: Новое непустое название тега; пробелы по краям удаляются перед сохранением
+          description: Новое непустое название тега без U+0000; пробельные символы по краям удаляются до проверки длины
           example: Учебный проект
     CreateTagRequest:
       type: object
@@ -1373,7 +1382,7 @@ components:
           type: string
           minLength: 1
           maxLength: 50
-          description: Непустое название тега; пробелы по краям удаляются перед сохранением
+          description: Непустое название тега без U+0000; пробельные символы по краям удаляются до проверки длины
           example: Курсовая
     Tag:
       type: object
@@ -1428,6 +1437,7 @@ components:
           type: string
           minLength: 1
           maxLength: 50
+          description: Непустой логин без U+0000; пробельные символы по краям удаляются до проверки длины
           example: egor
         password:
           type: string
@@ -1445,6 +1455,7 @@ components:
           type: string
           minLength: 1
           maxLength: 50
+          description: Логин нормализуется так же, как при регистрации; пароль не обрезается
           example: egor
         password:
           type: string
@@ -1736,8 +1747,8 @@ components:
       maximum: 2147483647
       description: |
         Предполагаемая длительность в целых минутах. null означает, что задача не оценена.
-        Поле необязательное при создании. В PATCH пропуск поля сохраняет текущую оценку,
-        число заменяет её, а явный null очищает. Дробные JSON-числа не принимаются.
+        Поле необязательное при создании. В PUT число задаёт новую оценку,
+        а отсутствие поля или null очищает её. Дробные JSON-числа не принимаются.
       example: 90
     CreateTaskRequest:
       type: object
@@ -1748,6 +1759,7 @@ components:
           type: string
           minLength: 1
           maxLength: 255
+          description: Непустое название без U+0000; пробельные символы по краям удаляются до проверки длины
           example: Подготовить отчёт
         description:
           type: string
@@ -1784,6 +1796,7 @@ components:
           type: string
           minLength: 1
           maxLength: 255
+          description: Непустое название без U+0000; пробельные символы по краям удаляются до проверки длины
           example: Подготовить отчёт
         description:
           type: string
@@ -1805,17 +1818,20 @@ components:
     UpdateTaskRequest:
       type: object
       additionalProperties: false
+      required: [name, priority, status]
       properties:
         name:
           type: string
           minLength: 1
           maxLength: 255
-          description: Название не должно быть пустым или состоять только из пробельных символов
+          description: Непустое название без U+0000; пробельные символы по краям удаляются до проверки длины
           example: Подготовить итоговый отчёт
         description:
           type: string
+          nullable: true
           maxLength: 5000
-          description: Полный текст заметки или описание задачи
+          default: ''
+          description: Полный текст заметки или описание задачи; отсутствие поля или null сохраняет пустую строку
           example: Добавить в отчёт результаты нагрузочных тестов.
         priority:
           type: integer
@@ -1829,7 +1845,7 @@ components:
           type: string
           nullable: true
           format: date-time
-          description: Передайте null, чтобы удалить срок задачи
+          description: Отсутствие поля или null удаляет срок задачи
           example: '2026-11-20T18:00:00Z'
         estimatedDurationMinutes:
           $ref: '#/components/schemas/EstimatedDurationMinutes'

@@ -63,6 +63,22 @@ public class TaskImportValidator {
                     .newDocument();
             var validator = schema.newValidator();
             for (ImportedTask task : tasks) {
+                boolean invalidName = task.name() != null && task.name()
+                        .indexOf('\0') >= 0;
+                boolean invalidDescription = task.description() != null && task.description()
+                        .indexOf('\0') >= 0;
+                if (invalidName) {
+                    errors.add(task.source() + ": name: Текст не должен содержать нулевой символ");
+                }
+                if (invalidDescription) {
+                    errors.add(
+                            task.source()
+                                    + ": description: Текст не должен содержать нулевой символ"
+                    );
+                }
+                if (invalidName || invalidDescription) {
+                    continue;
+                }
                 Element root = document.createElement(rootName);
                 if (rootName.equals("adminTask")) {
                     field(root, "ownerUserId", task.ownerUserId());

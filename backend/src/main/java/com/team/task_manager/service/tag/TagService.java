@@ -27,7 +27,7 @@ public class TagService {
             String name,
             Long userId
     ) {
-        return tagRepository.create(name.trim(), userId)
+        return tagRepository.create(name.strip(), userId)
                 .orElseThrow(TagAlreadyExistsException::new);
     }
 
@@ -41,7 +41,7 @@ public class TagService {
         requireOwner(tag, userId);
 
         try {
-            if (!tagRepository.update(tagId, name.trim())) {
+            if (!tagRepository.update(tagId, name.strip())) {
                 throw new TagNotFoundException(tagId);
             }
         } catch (DuplicateKeyException exception) {
