@@ -475,3 +475,15 @@ button.task-links-toggle { display:inline-flex; gap:8px; align-items:center; jus
 .task-link-summary { border-top:1px solid #efdfeb; padding-top:10px; }
 .task-link-summary .record-list { list-style:none; padding-left:0; display:grid; gap:8px; }
 .task-link-summary .task-status { font-size:.78rem; padding:3px 8px; }
+
+/* Три видимые строки выбора, остальные доступны прокруткой. */
+.choice-list.compact-choice-list { display:flex; flex-direction:column; gap:4px; max-height:calc(3 * 44px + 2 * 4px); overflow-y:auto; overscroll-behavior:contain; scrollbar-gutter:stable; padding:0 5px 0 0; }
+.compact-choice-list .check-option { flex:0 0 44px; min-height:44px; height:44px; flex-wrap:nowrap; padding:5px 7px; border:1px solid #efdfeb; border-radius:7px; min-width:0; }
+.compact-choice-list .record-name { flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.compact-choice-list .check-option small { flex:0 1 auto; font-size:.72rem; color:#72596a; line-height:1.15; max-width:42%; text-align:right; }
+.compact-choice-list .task-status { white-space:nowrap; font-size:.73rem; }
+.compact-choice-list .unavailable-choice { background:#f6f1f4; color:#72596a; cursor:not-allowed; }
+.compact-chain-list { max-height:184px; overflow-y:auto; overscroll-behavior:contain; }
+.compact-chain-preview { max-height:112px; overflow-y:auto; }
+.chain-existing-group ul { max-height:110px; overflow-y:auto; }
+@media (max-width:480px) { .compact-choice-list .task-status { display:none; } .compact-choice-list .check-option small { max-width:45%; } }
