@@ -363,6 +363,18 @@ function DependencyGroup({ title, help, choices, selected, otherSelected, onChan
   </section>;
 }
 
+// В текущем API нет владельца тега. Для исходной базы используем ID и название
+// стандартных тегов из миграции 003; при появлении ownerUserId используем его.
+const defaultSystemTagNames = new Map([[1, 'Работа'], [2, 'Учёба'], [3, 'Личное'], [4, 'Важное']]);
+function isSystemTag(tag) {
+  if (Object.prototype.hasOwnProperty.call(tag, 'ownerUserId')) return tag.ownerUserId === null;
+  return defaultSystemTagNames.get(tag.id) === tag.name;
+}
+
+function SystemTagLabel({ tag }) {
+  return isSystemTag(tag) ? <small className="system-tag-label" title="Системный тег: нельзя переименовать или удалить">Системный · неизменяемый</small> : null;
+}
+
 function TaskForm({ task, onSave, onCancel, tags = [], directory, user, allTasks = [], adminCreate = false }) {
   const dialog = useRef(null);
   const saving = useRef(false);
@@ -466,7 +478,7 @@ function TaskForm({ task, onSave, onCancel, tags = [], directory, user, allTasks
       <fieldset className="stack form-options"><legend>Теги</legend>
         {tags.length > 0 && <div className="stack" role="group" aria-label="Доступные для назначения теги">
           {attachedOnlyTags.length > 0 && <strong>Доступные для назначения</strong>}
-          <div className="choice-list">{tags.map(tag => <label className="check-option" key={tag.id}><input type="checkbox" checked={selectedTags.includes(tag.id)} onChange={event => toggleTag(tag.id, event.target.checked)} />{tag.name}</label>)}</div>
+          <div className="choice-list">{tags.map(tag => <label className="check-option" key={tag.id}><input type="checkbox" checked={selectedTags.includes(tag.id)} onChange={event => toggleTag(tag.id, event.target.checked)} /><span className="tag-choice-name">{tag.name}</span><SystemTagLabel tag={tag}/></label>)}</div>
         </div>}
         {attachedOnlyTags.length > 0 && <div className="stack" role="group" aria-label="Уже назначенные теги вне доступного списка">
           <strong>Уже назначенные теги</strong>
@@ -846,7 +858,7 @@ function TagManager({ onChanged }) {
   }
   return <section className="panel stack"><h1>Теги</h1><p>Создавайте свои теги. Переименовывать и удалять можно только принадлежащие вам теги.</p>
     <form className="row" onSubmit={submit}><label>{editing ? 'Новое название' : 'Название тега'}<input value={name} onChange={e => setName(e.target.value)} maxLength={50} required /></label><button disabled={busy}>{editing ? 'Сохранить' : 'Создать'}</button>{editing && <button type="button" className="secondary" onClick={() => {setEditing(null);setName('');}}>Отмена</button>}</form>
-    {error && <div className="row"><p role="alert">{error}</p><button type="button" className="secondary" disabled={busy} onClick={() => {setError(''); refreshAfterTagChange('Повторная загрузка.');}}>Обновить данные</button></div>}{items === null ? (error ? null : <p role="status">Загрузка…</p>) : items.length ? <ul className="record-list">{items.map(item => <li className="row" key={item.id}><span className="tag record-name">{item.name}</span><button className="secondary" disabled={busy} onClick={() => {setEditing(item);setName(item.name);}}>Изменить</button><button className="danger-action" disabled={busy} onClick={() => setRemove(item)}>Удалить</button></li>)}</ul> : <p>Тегов пока нет.</p>}
+    {error && <div className="row"><p role="alert">{error}</p><button type="button" className="secondary" disabled={busy} onClick={() => {setError(''); refreshAfterTagChange('Повторная загрузка.');}}>Обновить данные</button></div>}{items === null ? (error ? null : <p role="status">Загрузка…</p>) : items.length ? <ul className="record-list">{items.map(item => <li className="row" key={item.id}><span className="tag record-name">{item.name}</span>{isSystemTag(item) ? <SystemTagLabel tag={item}/> : <><button className="secondary" disabled={busy} onClick={() => {setEditing(item);setName(item.name);}}>Изменить</button><button className="danger-action" disabled={busy} onClick={() => setRemove(item)}>Удалить</button></>}</li>)}</ul> : <p>Тегов пока нет.</p>}
     {remove && <ConfirmDialog title="Удаление тега" message={'Удалить тег «' + remove.name + '» из справочника?'} onClose={() => setRemove(null)} onConfirm={async () => { await api('/tags/' + remove.id, 'DELETE'); setError(''); await refreshAfterTagChange('Тег удалён.'); }} />}
   </section>;
 }
@@ -874,6 +886,29 @@ function ImportTasks({ onImported, compact = false }) {
     {!file && error && <p role="alert">{error}</p>}
     {file && <dialog ref={dialogRef} className="panel link-dialog" aria-labelledby="import-title" onCancel={e=>{e.preventDefault();if(!busy)setFile(null);}}><div className="stack"><h2 id="import-title">Импорт задач</h2><p>Файл: <strong>{file.name}</strong></p><p>CSV: name, description, priority, deadline. JSON: массив объектов с теми же полями. Даты — ISO 8601 с часовым поясом.</p>{error&&<p role="alert" className="import-error">{error}</p>}<div className="row"><button disabled={busy} onClick={submit}>{busy?'Загружаю…':'Импортировать'}</button><button className="secondary" disabled={busy} onClick={()=>setFile(null)}>Отмена</button></div></div></dialog>}
   </div>;
+}
+
+// Роли нужны для отображения карточек, но не заменяют проверку перед записью.
+const memberCacheLifetime = 60_000;
+
+function uncachedMemberIds(ids, cache, now = Date.now()) {
+  return ids.filter(id => !cache.has(id) || now - cache.get(id) >= memberCacheLifetime);
+}
+
+async function readTaskMembers(ids, signal, onLoaded, onError) {
+  let next = 0;
+  async function worker() {
+    while (!signal.aborted && next < ids.length) {
+      const id = ids[next++];
+      try {
+        const members = await api('/tasks/' + id + '/members', 'GET', undefined, signal);
+        if (!signal.aborted) onLoaded(id, members);
+      } catch (err) {
+        if (!signal.aborted && err.name !== 'AbortError') onError(id);
+      }
+    }
+  }
+  await Promise.all(Array.from({length: Math.min(4, ids.length)}, worker));
 }
 
 function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute }) {
@@ -920,6 +955,8 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
   const statusRequest = useRef(false);
   const [importNotice, setImportNotice] = useState('');
   const [taskRoles, setTaskRoles] = useState({});
+  const memberCache = useRef(new Map());
+  const memberController = useRef(null);
   const [permissionFeedback, setPermissionFeedback] = useState(null);
   const [checkingPermission, setCheckingPermission] = useState(null);
   const requestNumber = useRef(0);
@@ -1016,33 +1053,31 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
     return () => clearTimeout(timeout);
   }, [statusFeedback]);
 
-  const visibleTaskIds = tab === 'tasks' ? tasks.map(task => task.id).join(',') : '';
+  // Сортировка не меняет набор ID, а скрытые карточки не требуют загрузки ролей.
+  const visibleTaskIds = tab === 'tasks' && !routeTaskId && listReady && !listLoading && !listLoadError
+    ? [...new Set(tasks.map(task => String(task.id)))].sort().join(',') : '';
 
   useEffect(() => {
     if (!visibleTaskIds) return undefined;
-    let active = true;
-    const ids = visibleTaskIds.split(',');
-    let next = 0;
-    // В списке задач нет роли. Читаем участников небольшим числом параллельных запросов.
-    async function readRoles() {
-      while (active && next < ids.length) {
-        const id = ids[next++];
-        try {
-          const members = await api('/tasks/' + id + '/members');
-          const role = members.find(member => member.userId === user.id)?.role;
-          if (active) {
-            setTaskRoles(current => ({ ...current, [id]: role }));
-            setKnownMembers(current => [...new Map([...current, ...members.map(member => ({id: member.userId, username: member.username}))].map(item => [item.id, item])).values()]);
-          }
-        } catch {
-          // При нажатии на действие можно повторить проверку и показать ошибку.
-        }
-      }
-    }
-    for (let worker = 0; worker < Math.min(4, ids.length); worker++) {
-      readRoles();
-    }
-    return () => { active = false; };
+    const controller = new AbortController();
+    memberController.current = controller;
+    const ids = uncachedMemberIds(visibleTaskIds.split(','), memberCache.current);
+    // Не используем просроченную роль для отключения действий на карточке.
+    if (ids.length) setTaskRoles(current => {
+      const updated = {...current};
+      ids.forEach(id => delete updated[id]);
+      return updated;
+    });
+    readTaskMembers(ids, controller.signal, (id, members) => {
+      const role = members.find(member => member.userId === user.id)?.role;
+      if (role) memberCache.current.set(id, Date.now());
+      setTaskRoles(current => ({...current, [id]: role}));
+      setKnownMembers(current => [...new Map([...current, ...members.map(member => ({id: member.userId, username: member.username}))].map(item => [item.id, item])).values()]);
+    }, id => {
+      // Не кешируем ошибки: следующий вход или действие может повторить запрос.
+      memberCache.current.delete(id);
+    });
+    return () => controller.abort();
   }, [visibleTaskIds, user.id, dataRevision]);
 
   async function refreshImported() {
@@ -1089,7 +1124,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
       setTasks(rows => rows.map(update)); setAllTasks(rows => rows.map(update));
       setDetails(current => current ? update(current) : current);
       setStatusFeedback({id:task.id, message:'Статус сохранён.', success:true});
-      await refreshAfterMutation('Статус сохранён.', false);
+      await refreshAfterMutation('Статус сохранён.', false, false);
     } catch (err) { setStatusFeedback({id:task.id, message:err.message, error:true}); }
     finally { statusRequest.current = false; setStatusChanging(null); }
   }
@@ -1141,10 +1176,17 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
   // Единая точка обновления после записи: список, раскрытые описания,
   // подробности задачи, роли, рекомендации и статистика.
   // Ошибка чтения не должна выглядеть как ошибка записи на сервер.
-  async function refreshData({ tags = true } = {}) {
+  async function refreshData({ tags = true, roles = true } = {}) {
     // Ответ, запущенный до изменения, больше не должен обновлять список.
     loadController.current?.abort();
     requestNumber.current += 1;
+    // Состав участников может измениться при сохранении задачи. Сбрасываем
+    // кеш после таких операций, но не после изменения статуса или связей.
+    if (roles) {
+      memberController.current?.abort();
+      memberCache.current.clear();
+      setTaskRoles({});
+    }
     setListLoading(true);
     setDataRevision(n => n + 1);
     const problems = [];
@@ -1155,15 +1197,15 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
     return problems;
   }
 
-  async function refreshAfterMutation(message, tags = true) {
+  async function refreshAfterMutation(message, tags = true, roles = true) {
     setSyncError('');
-    const problems = await refreshData({tags});
+    const problems = await refreshData({tags, roles});
     if (problems.length) setSyncError(message + ' Не удалось обновить данные: ' + problems.join('; '));
   }
 
   async function refreshAfterLink() {
     setLinkTask(null);
-    await refreshAfterMutation('Связи сохранены.', false);
+    await refreshAfterMutation('Связи сохранены.', false, false);
   }
 
   async function refreshAfterSave() {
@@ -1291,7 +1333,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
     {tagsError && tab === 'tasks' && !routeTaskId && <div className="row"><p role="alert">{tagsError}</p><button type="button" className="secondary" onClick={() => reloadTags().catch(() => {})}>Повторить загрузку тегов</button></div>}
     {statusFeedback && (tab !== 'tasks' || routeTaskId || !tasks.some(task => task.id === statusFeedback.id)) && <p className="status-feedback" role={statusFeedback.error ? 'alert' : 'status'}>{statusFeedback.message}</p>}
     {importNotice && <div className="row import-notice" role="status"><span>{importNotice}</span><button type="button" className="secondary" onClick={() => setImportNotice('')}>Закрыть</button></div>}
-    {routeTaskId ? (details ? <TaskDetails task={details} onClose={closeDetails} onStatusChange={changeTaskStatus} statusBusy={statusChanging !== null || busy} readOnly={user.role !== 'ADMIN' && !['owner','editor'].includes(details.members.find(member => member.userId === user.id)?.role)}/> : <section className="panel stack"><p role={detailError ? 'alert' : 'status'}>{detailError || 'Загружаю задачу…'}</p>{detailError && <button className="secondary" onClick={() => setDataRevision(n => n + 1)}>Повторить загрузку</button>}<button className="secondary" onClick={closeDetails}>К списку задач</button></section>) : tab === 'tags' ? <TagManager onChanged={() => refreshAfterMutation('Теги сохранены.')} /> : tab !== 'tasks' ? <Insights key={tab} tab={tab} adminUserId={adminUserId} allTasks={allTasks} listReady={listReady && !listLoading && !listLoadError} listError={listLoadError} dataRevision={dataRevision} onReloadList={() => latestLoad.current().catch(() => {})}/> : <>
+    {routeTaskId ? (details ? <TaskDetails task={details} onClose={closeDetails} onStatusChange={changeTaskStatus} statusBusy={statusChanging !== null || busy} readOnly={user.role !== 'ADMIN' && !['owner','editor'].includes(details.members.find(member => member.userId === user.id)?.role)}/> : <section className="panel stack"><p role={detailError ? 'alert' : 'status'}>{detailError || 'Загружаю задачу…'}</p>{detailError && <button className="secondary" onClick={() => setDataRevision(n => n + 1)}>Повторить загрузку</button>}<button className="secondary" onClick={closeDetails}>К списку задач</button></section>) : tab === 'tags' ? <TagManager onChanged={() => refreshAfterMutation('Теги сохранены.', true, false)} /> : tab !== 'tasks' ? <Insights key={tab} tab={tab} adminUserId={adminUserId} allTasks={allTasks} listReady={listReady && !listLoading && !listLoadError} listError={listLoadError} dataRevision={dataRevision} onReloadList={() => latestLoad.current().catch(() => {})}/> : <>
       {!listReady ? (listLoadError || error ? <section className="panel stack"><p role="alert">{listLoadError || error}</p><button className="secondary" onClick={() => load().catch(() => {})}>Повторить загрузку</button></section> : <p role="status">Загружаю задачи…</p>) : !allTasks.length && !listLoadError ? <section className="panel empty-tasks">
         <svg className="empty-icon" viewBox="0 0 80 80" aria-hidden="true"><rect x="16" y="12" width="48" height="60" rx="8" fill="none" stroke="currentColor" strokeWidth="3"/><rect x="29" y="7" width="22" height="12" rx="4" fill="currentColor"/><path d="M25 33h6m6 0h18M25 45h6m6 0h18M25 57h6m6 0h18" stroke="currentColor" strokeWidth="3" strokeLinecap="round"/><circle cx="63" cy="62" r="12" fill="currentColor"/><path d="M57 62h12m-6-6v12" stroke="white" strokeWidth="2"/></svg>
         <h1>У вас пока нет задач</h1><p>Создайте свою первую задачу или загрузите существующие задачи из файла, чтобы начать работу.</p>
@@ -1413,7 +1455,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
     </>}
     {deleteTask && <ConfirmDialog title="Удаление задачи" message={'Удалить задачу «' + deleteTask.name + '»? Это действие нельзя отменить.'} onClose={() => setDeleteTask(null)} onConfirm={async () => { await api('/tasks/' + deleteTask.id, 'DELETE'); if (String(routeTaskId) === String(deleteTask.id)) closeDetails(); await refreshAfterMutation('Задача удалена.'); }} />}
     {linkTask && <LinkDialog task={linkTask} allTasks={allTasks} user={user}
-      onClose={() => { setLinkTask(null); refreshAfterMutation('Окно связывания закрыто.', false); }} onLinked={refreshAfterLink} />}
+      onClose={() => { setLinkTask(null); refreshAfterMutation('Окно связывания закрыто.', false, false); }} onLinked={refreshAfterLink} />}
   </main>;
 }
 
@@ -1462,7 +1504,7 @@ export default function App() {
   if (!ready) return <p className="workspace">Проверяю вход…</p>;
   return <>{error && <div className="workspace"><p role="alert">{error}</p></div>}
     {user
-      ? <Workspace user={user} onLogout={logout}
+      ? <Workspace key={user.id} user={user} onLogout={logout}
           tab={Object.keys(workspacePaths).find(key => workspacePaths[key] === page) || 'tasks'}
           routeTaskId={page.match(/^\/app\/tasks\/([1-9]\d*)$/)?.[1]}
           onTaskRoute={id => navigate(id ? workspacePaths.tasks + '/' + id : workspacePaths.tasks)}

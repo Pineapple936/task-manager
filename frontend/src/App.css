@@ -510,3 +510,7 @@ button.task-controls-toggle { display:flex; align-items:center; gap:10px; width:
 .task-controls-toggle[aria-expanded="true"] svg { transform:rotate(180deg); }
 #task-tools-controls[hidden] { display:none; }
 @media(max-width:480px) { .task-controls-toggle small { max-width:95px; line-height:1.2; } }
+
+/* Системные теги можно назначать, но нельзя менять в справочнике. */
+.system-tag-label { color:#72596a; font-size:.75rem; font-weight:400; line-height:1.2; text-align:right; flex:0 1 auto; }
+.tag-choice-name { flex:1 1 0; min-width:0; overflow-wrap:anywhere; }
