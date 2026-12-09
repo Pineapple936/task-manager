@@ -377,6 +377,15 @@ function BlockedIndicator({ task }) {
   return <span className="blocked-indicator"><span className="blocked-trigger" tabIndex={0} role="img" aria-label={message}>!</span><span className="blocked-tooltip" role="tooltip">{message}</span></span>;
 }
 
+function TaskLinkSummary({ task, allTasks }) {
+  const {before, after} = directLinks(task, allTasks);
+  if (!before.length && !after.length) return null;
+  return <section className="task-link-summary" aria-label="Связанные задачи">
+    {before.length > 0 && <div><strong>Сначала выполнить</strong><ul>{before.map(item => <li key={item.id}>{item.name}</li>)}</ul></div>}
+    {after.length > 0 && <div><strong>После этой задачи</strong><ul>{after.map(item => <li key={item.id}>{item.name}</li>)}</ul></div>}
+  </section>;
+}
+
 function TaskRanking({ tasks, isPlan }) {
   if (!tasks.length) return <p className="insight-empty">Задач пока нет.</p>;
   return <ol className="ranking-list" role="list">
@@ -980,6 +989,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
           </div>
 
           {task.tags.length > 0 && <div className="row task-card-tags">{task.tags.map(tag => <span className="tag" key={tag.id}>{tag.name}</span>)}</div>}
+          <TaskLinkSummary task={task} allTasks={allTasks}/>
           <TaskDescription taskId={task.id} revision={descriptionRevision}>
             {(user.role === 'ADMIN' || role !== 'viewer') && <><button type="button" className="secondary link-action" disabled={busy || checkingPermission !== null}
               onClick={() => runCardAction(task, 'link')}>↗ Связать</button>

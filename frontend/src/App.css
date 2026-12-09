@@ -445,3 +445,8 @@ button.read-action { color: #652143; }
 .chain-preview { padding:12px; background:#f7eaf1; border-radius:10px; overflow-wrap:anywhere; }
 .chain-picker .check-option { flex-wrap:wrap; }
 .chain-picker .record-name { min-width:0; }
+
+.task-link-summary { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr)); gap:10px; }
+.task-link-summary > div { background:#fffafd; border:1px solid #efdfeb; border-radius:9px; padding:10px 12px; font-size:.88rem; overflow-wrap:anywhere; }
+.task-link-summary strong { display:block; color:#72596a; margin-bottom:4px; }
+.task-link-summary ul { padding-left:18px; }
