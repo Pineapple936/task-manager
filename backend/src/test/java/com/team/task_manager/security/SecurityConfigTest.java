@@ -106,13 +106,13 @@ class SecurityConfigTest {
     // Проверяет единый ответ при неверных или некорректных данных входа
     @ParameterizedTest
     @ValueSource(
-            strings = {"{\"username\":\"unknown\",\"password\":\"password123\"}",
-                    "{\"username\":\"egor\",\"password\":\"incorrect\"}",
-                    "{\"username\":\"egor\",\"password\":\"short\"}",
+            strings = {"{\"username\":\"unknown\",\"password\":\"Password123!\"}",
+                    "{\"username\":\"egor\",\"password\":\"Incorrect123!\"}",
+                    "{\"username\":\"egor\",\"password\":\"Aa1!\"}",
                     "{\"username\":\"egor\",\"password\":\"\"}",
                     "{\"username\":\"egor\",\"password\":null}",
-                    "{\"username\":\"\",\"password\":\"password123\"}",
-                    "{\"username\":\"egor\",\"password\":\"password😀\"}", "{}"}
+                    "{\"username\":\"\",\"password\":\"Password123!\"}",
+                    "{\"username\":\"egor\",\"password\":\"Password123!😀\"}", "{}"}
     )
     void returnsSameErrorForInvalidLoginCredentials(
             String body
@@ -123,7 +123,7 @@ class SecurityConfigTest {
                         new UserDto(
                                 1L,
                                 "egor",
-                                encoder.encode("password123"),
+                                encoder.encode("Password123!"),
                                 UserRole.USER,
                                 null
                         )
@@ -160,15 +160,17 @@ class SecurityConfigTest {
                 .andExpect(jsonPath("$.fieldErrors.password").isString());
     }
 
-    // Проверяет ответ 400 при повреждённом JSON запроса входа
+    // Проверяет единый ответ при повреждённом JSON запроса входа
     @Test
-    void malformedLoginJsonRemainsBadRequest() throws Exception {
+    void malformedLoginJsonReturnsInvalidCredentials() throws Exception {
         mvc.perform(
                 post("/auth/login").contentType(MediaType.APPLICATION_JSON)
                         .content("{")
         )
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error").value("VALIDATION_ERROR"));
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error").value("INVALID_CREDENTIALS"))
+                .andExpect(jsonPath("$.message").value("Неверный логин или пароль"))
+                .andExpect(jsonPath("$.fieldErrors").doesNotExist());
     }
 
     // Проверяет роль в сессии и запрет административных ручек для USER
@@ -225,7 +227,7 @@ class SecurityConfigTest {
         mvc.perform(
                 post("/auth/register").contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"username":"new-user","password":"password123","role":"ADMIN"}
+                                {"username":"new-user","password":"Password123!","role":"ADMIN"}
                                 """)
         )
                 .andExpect(status().isCreated())
@@ -262,7 +264,7 @@ class SecurityConfigTest {
                 post("/admin/users").session(session)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"username":"new-user","password":"password123","role":"ADMIN"}
+                                {"username":"new-user","password":"Password123!","role":"ADMIN"}
                                 """)
         )
                 .andExpect(status().isCreated())
@@ -350,7 +352,10 @@ class SecurityConfigTest {
     void adminUserSearchEndpointIsRemoved() throws Exception {
         MockHttpSession session = login(UserRole.ADMIN);
 
-        mvc.perform(get("/admin/users/search").param("query", "egor").session(session))
+        mvc.perform(
+                get("/admin/users/search").param("query", "egor")
+                        .session(session)
+        )
                 .andExpect(status().isMethodNotAllowed())
                 .andExpect(jsonPath("$.error").value("METHOD_NOT_ALLOWED"));
         verify(repository, org.mockito.Mockito.never()).findAll();
@@ -376,7 +381,7 @@ class SecurityConfigTest {
                 post("/admin/users").session(session)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"username":"egor","password":"password123"}
+                                {"username":"egor","password":"Password123!"}
                                 """)
         )
                 .andExpect(status().isConflict())
@@ -386,9 +391,9 @@ class SecurityConfigTest {
     // Проверяет валидацию имени и пароля при создании пользователя
     @ParameterizedTest
     @ValueSource(
-            strings = {"{\"username\":\" \",\"password\":\"password123\"}",
-                    "{\"username\":\"new-user\",\"password\":\"short\"}",
-                    "{\"username\":\"new-user\",\"password\":\"password😀\"}"}
+            strings = {"{\"username\":\" \",\"password\":\"Password123!\"}",
+                    "{\"username\":\"new-user\",\"password\":\"Aa1!\"}",
+                    "{\"username\":\"new-user\",\"password\":\"Password123!😀\"}"}
     )
     void rejectsInvalidUser(
             String body
@@ -450,7 +455,7 @@ class SecurityConfigTest {
                         new UserDto(
                                 1L,
                                 "egor",
-                                encoder.encode("password123"),
+                                encoder.encode("Password123!"),
                                 role,
                                 null
                         )
@@ -463,7 +468,7 @@ class SecurityConfigTest {
                 .perform(
                         post("/auth/login").contentType(MediaType.APPLICATION_JSON)
                                 .content("""
-                                        {"username":"egor","password":"password123"}
+                                        {"username":"egor","password":"Password123!"}
                                         """)
                 )
                 .andExpect(status().isOk())

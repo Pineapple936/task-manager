@@ -54,7 +54,7 @@ class AuthControllerTest {
         controller.login(
                 new LoginRequest(
                         "egor",
-                        "password123"
+                        "Password123!"
                 ), request, response
         );
 

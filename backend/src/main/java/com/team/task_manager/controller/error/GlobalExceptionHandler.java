@@ -23,6 +23,7 @@ import com.team.task_manager.controller.error.exception.task.TaskMemberNotFoundE
 import com.team.task_manager.controller.error.exception.task.TaskNotFoundException;
 import com.team.task_manager.controller.error.exception.task.TaskSelfDependencyException;
 import com.team.task_manager.controller.error.exception.user.UserNotFoundException;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -76,15 +77,23 @@ public class GlobalExceptionHandler {
                 MethodArgumentTypeMismatchException.class,
                 MissingServletRequestParameterException.class}
     )
-    @ResponseStatus(HttpStatus.BAD_REQUEST)
-    public ErrorResponse handleInvalidRequest(
-            Exception exception
+    public ResponseEntity<ErrorResponse> handleInvalidRequest(
+            Exception exception,
+            HttpServletRequest request
     ) {
-        return new ErrorResponse(
-                HttpStatus.BAD_REQUEST.value(),
-                "VALIDATION_ERROR",
-                "Переданы некорректные данные"
-        );
+        if ("POST".equals(request.getMethod())
+                && (request.getContextPath() + "/auth/login").equals(request.getRequestURI())) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(handleInvalidCredentials());
+        }
+        return ResponseEntity.badRequest()
+                .body(
+                        new ErrorResponse(
+                                HttpStatus.BAD_REQUEST.value(),
+                                "VALIDATION_ERROR",
+                                "Переданы некорректные данные"
+                        )
+                );
     }
 
     @ExceptionHandler(InvalidTaskFilterException.class)

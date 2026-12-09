@@ -24,7 +24,10 @@ paths:
     post:
       security: []
       summary: Зарегистрировать пользователя
-      description: Регистрация всегда создаёт пользователя с ролью USER
+      description: |
+        Регистрация всегда создаёт пользователя с ролью USER.
+        Ошибки длины, допустимых символов и сложности пароля возвращаются с кодом 400
+        и пояснениями для соответствующих полей в fieldErrors.
       operationId: register
       requestBody:
         required: true
@@ -55,7 +58,8 @@ paths:
       summary: Войти в систему
       description: |
         При успешном входе сервер создаёт сессию и возвращает cookie `JSESSIONID`.
-        Неизвестный логин, неверный пароль и нарушение требований к полям входа
+        Неизвестный логин, неверный пароль, нарушение требований к полям входа,
+        отсутствующее тело или некорректный JSON запроса
         возвращают одинаковый ответ 401 (INVALID_CREDENTIALS) с сообщением «Неверный логин или пароль».
       operationId: login
       requestBody:
@@ -78,12 +82,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/UserResponse'
-        '400':
-          description: Отсутствующее тело или некорректный JSON запроса
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
         '401':
           description: Неверный логин или пароль (INVALID_CREDENTIALS)
           content:
@@ -1437,15 +1435,17 @@ components:
           type: string
           minLength: 1
           maxLength: 50
-          description: Непустой логин без U+0000; пробельные символы по краям удаляются до проверки длины
+          pattern: '^[A-Za-z0-9._-]+$'
+          description: Только английские буквы, цифры и символы . _ -; пробельные символы по краям удаляются до валидации
           example: egor
         password:
           type: string
           format: password
           minLength: 8
           maxLength: 32
-          description: До 32 символов. Допускаются только русские и английские буквы, цифры, пробелы и стандартные ASCII-спецсимволы
-          example: strong-password
+          pattern: '^(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])(?=.*[^A-Za-z0-9])[\x21-\x7E]+$'
+          description: От 8 до 32 символов, минимум одна заглавная и одна строчная английская буква, цифра и ASCII-спецсимвол; без пробелов, кириллицы и эмодзи. Пароль не нормализуется
+          example: Example123!
     LoginRequest:
       type: object
       additionalProperties: false
@@ -1455,15 +1455,17 @@ components:
           type: string
           minLength: 1
           maxLength: 50
-          description: Логин нормализуется так же, как при регистрации; пароль не обрезается
+          pattern: '^[A-Za-z0-9._-]+$'
+          description: Только английские буквы, цифры и символы . _ -; логин нормализуется так же, как при регистрации
           example: egor
         password:
           type: string
           format: password
           minLength: 8
           maxLength: 32
-          description: До 32 символов. Допускаются только русские и английские буквы, цифры, пробелы и стандартные ASCII-спецсимволы
-          example: strong-password
+          pattern: '^(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])(?=.*[^A-Za-z0-9])[\x21-\x7E]+$'
+          description: Те же требования, что при регистрации; пароль не нормализуется. Нарушение ограничений возвращает единый ответ 401 «Неверный логин или пароль»
+          example: Example123!
     UserResponse:
       type: object
       required: [id, username, role]
