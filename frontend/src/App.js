@@ -847,6 +847,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
   const [editor, setEditor] = useState(null);
   const [descriptionRevision, setDescriptionRevision] = useState(0);
   const [query, setQuery] = useState('');
+  const [controlsOpen, setControlsOpen] = useState(false);
   const [listLoading, setListLoading] = useState(true);
   const loadController = useRef(null);
   const [status, setStatus] = useState('');
@@ -1139,6 +1140,13 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
               value={query} onChange={event => { if (event.target.value === query) return; loadController.current?.abort(); requestNumber.current += 1; setListLoading(true); setQuery(event.target.value); }} /></div>
             <div className="task-search-info"><small>{listLoading ? 'Поиск и загрузка…' : `Найдено: ${tasks.length} из ${allTasks.length}`}</small></div>
           </section>
+        <section className="task-tools-disclosure">
+          <button type="button" className="secondary task-controls-toggle" aria-expanded={controlsOpen} aria-controls="task-tools-controls" onClick={() => setControlsOpen(value => !value)}>
+            <span className="controls-label">Фильтры и сортировка</span>
+            {(status || priority !== '' || deadlineFrom || deadlineTo || tagFilter || sort) && <small>Настройки применены</small>}
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+          </button>
+          <div id="task-tools-controls" hidden={!controlsOpen}>
         <div className="task-tools-grid task-tools-controls">
           <section className="task-tool" aria-labelledby="filters-heading">
             <h2 id="filters-heading">Фильтры</h2>
@@ -1181,6 +1189,8 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
             </label>}
           </section>
         </div>
+          </div>
+        </section>
         {(Number.isFinite(timings?.list) || Number.isFinite(timings?.search)) && <div className="row">
           <ExecutionTime label={timings.listLabel} value={timings.list} />
           <ExecutionTime label="Поиск по дереву" value={timings.search} />

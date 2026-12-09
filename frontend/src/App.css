@@ -500,3 +500,13 @@ button.task-links-toggle[aria-expanded="true"] { box-shadow:0 0 0 2px #d5a5c1; }
 .ranking-task .task-link-heading { align-items:center; }
 .ranking-task .task-link-heading-content { overflow-wrap:anywhere; }
 .ranking-task .task-links-disclosure { min-width:0; }
+
+/* Фильтры и сортировка свернуты при открытии списка. */
+.task-tools-disclosure { display:grid; gap:12px; min-width:0; }
+button.task-controls-toggle { display:flex; align-items:center; gap:10px; width:100%; min-height:44px; padding:9px 13px; border:1px solid #efcede; background:#fffafd; text-align:left; }
+.task-controls-toggle .controls-label { flex:1; font-weight:600; }
+.task-controls-toggle small { color:#72596a; font-size:.76rem; font-weight:400; }
+.task-controls-toggle svg { width:18px; height:18px; flex:none; }
+.task-controls-toggle[aria-expanded="true"] svg { transform:rotate(180deg); }
+#task-tools-controls[hidden] { display:none; }
+@media(max-width:480px) { .task-controls-toggle small { max-width:95px; line-height:1.2; } }
