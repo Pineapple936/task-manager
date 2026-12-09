@@ -9,4 +9,10 @@ public interface TaskImporter {
     List<ImportedTask> read(
             InputStream input
     );
+
+    default List<ImportedTask> readForAdmin(
+            InputStream input
+    ) {
+        return read(input);
+    }
 }

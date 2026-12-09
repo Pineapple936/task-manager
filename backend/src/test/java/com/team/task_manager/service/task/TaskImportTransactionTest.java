@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verify;
 
 import com.team.task_manager.controller.task.entity.TaskMapper;
 import com.team.task_manager.controller.task.entity.request.CreateTaskRequest;
@@ -36,6 +37,7 @@ class TaskImportTransactionTest {
     @MockitoSpyBean
     private TaskMemberService taskMemberService;
     private Long userId;
+    private Long otherUserId;
 
     @BeforeEach
     void createUser() {
@@ -44,17 +46,62 @@ class TaskImportTransactionTest {
                 .set(USERS.PASSWORD_HASH, "test-hash")
                 .returning(USERS.ID)
                 .fetchSingle(USERS.ID);
+        otherUserId = dsl.insertInto(USERS)
+                .set(USERS.USERNAME, "import-test-" + UUID.randomUUID())
+                .set(USERS.PASSWORD_HASH, "test-hash")
+                .returning(USERS.ID)
+                .fetchSingle(USERS.ID);
     }
 
     @AfterEach
     void cleanUp() {
-        if (userId != null) {
-            dsl.deleteFrom(TASKS)
-                    .where(TASKS.CREATED_BY_USER_ID.eq(userId))
-                    .execute();
-            dsl.deleteFrom(USERS)
-                    .where(USERS.ID.eq(userId))
-                    .execute();
+        for (Long id : new Long[]{userId, otherUserId}) {
+            if (id != null) {
+                dsl.deleteFrom(TASKS)
+                        .where(TASKS.CREATED_BY_USER_ID.eq(id))
+                        .execute();
+                dsl.deleteFrom(USERS)
+                        .where(USERS.ID.eq(id))
+                        .execute();
+            }
+        }
+    }
+
+    // Проверяет откат задач обоих владельцев при ошибке во второй группе
+    @Test
+    void rollsBackAllOwnersWhenSecondGroupFails() {
+        doThrow(new IllegalStateException("Ошибка добавления владельцев")).when(taskMemberService)
+                .addOwners(anyList(), eq(otherUserId));
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> taskImportService.importTasksForUsers(adminImportFile())
+        );
+
+        verify(taskMemberService).addOwners(anyList(), eq(userId));
+        for (Long id : List.of(userId, otherUserId)) {
+            assertEquals(0, dsl.fetchCount(TASKS, TASKS.CREATED_BY_USER_ID.eq(id)));
+            assertEquals(0, dsl.fetchCount(TASK_MEMBERS, TASK_MEMBERS.USER_ID.eq(id)));
+        }
+    }
+
+    // Проверяет фиксацию задач и владельцев для разных пользователей в БД
+    @Test
+    void commitsTasksForDifferentOwners() {
+        taskImportService.importTasksForUsers(adminImportFile());
+
+        for (Long id : List.of(userId, otherUserId)) {
+            var task = dsl.selectFrom(TASKS)
+                    .where(TASKS.CREATED_BY_USER_ID.eq(id))
+                    .fetchSingle();
+            assertEquals(id.equals(userId) ? "Первая" : "Вторая", task.getName());
+            assertEquals(
+                    1, dsl.fetchCount(
+                            TASK_MEMBERS, TASK_MEMBERS.TASK_ID.eq(task.getId())
+                                    .and(TASK_MEMBERS.USER_ID.eq(id))
+                                    .and(TASK_MEMBERS.ROLE.eq(TaskMemberRole.owner))
+                    )
+            );
         }
     }
 
@@ -172,5 +219,18 @@ class TaskImportTransactionTest {
 
         assertEquals(0, dsl.fetchCount(TASKS, TASKS.CREATED_BY_USER_ID.eq(userId)));
         assertEquals(0, dsl.fetchCount(TASK_MEMBERS, TASK_MEMBERS.USER_ID.eq(userId)));
+    }
+    private MockMultipartFile adminImportFile() {
+        return new MockMultipartFile(
+                "file",
+                "tasks.json",
+                "application/json",
+                """
+                        [{"ownerUserId":%d,"name":"Первая","description":null,"priority":1,"deadline":null,"estimatedDurationMinutes":null},
+                         {"ownerUserId":%d,"name":"Вторая","description":null,"priority":2,"deadline":null,"estimatedDurationMinutes":null}]
+                        """
+                        .formatted(userId, otherUserId)
+                        .getBytes(StandardCharsets.UTF_8)
+        );
     }
 }

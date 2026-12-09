@@ -314,6 +314,63 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
+  /admin/tasks/import:
+    post:
+      summary: Импортировать задачи для нескольких пользователей
+      description: |
+        Доступно только ADMIN. CSV или JSON передаётся в multipart-поле file.
+        Каждая запись должна содержать ownerUserId, name, description, priority,
+        deadline и estimatedDurationMinutes. ownerUserId — положительный целочисленный
+        ID существующего пользователя; null или отсутствие владельца недопустимы.
+        JSON — непустой массив объектов. CSV — UTF-8 с шестью заголовками в любом порядке;
+        отсутствующие, лишние и повторяющиеся заголовки запрещены.
+        Описание, дедлайн и длительность допускают null в JSON или пустую ячейку в CSV,
+        но сами ключи и колонки обязательны. Ограничения остальных полей,
+        поддержка BOM, кавычек и многострочных полей совпадают с POST /tasks/import.
+        Для проверки используется элемент adminTask общей XSD-схемы import/tasks.xsd.
+        Каждый указанный пользователь становится автором и владельцем своей задачи;
+        статус — planned. Администратор не добавляется в участники автоматически.
+        Перед сохранением проверяется существование всех владельцев.
+        Ошибки XSD и отсутствующих владельцев содержат поля и индексы JSON с нуля
+        или физические строки начала записей CSV с единицы.
+        При любой ошибке ни одна задача из файла не сохраняется, даже для других владельцев.
+      operationId: importAdminTasks
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '201':
+          description: Все задачи и владельцы созданы. Тело ответа отсутствует.
+        '400':
+          description: Ошибка файла, полей задачи или владельца
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                status: 400
+                error: IMPORT_VALIDATION_ERROR
+                message: 'JSON[1]: ownerUserId: пользователь 25 не найден'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          description: Превышен допустимый размер файла или multipart-запроса
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
   /admin/tasks/top-priority:
     get:
       summary: Получить Top N задач для администрирования

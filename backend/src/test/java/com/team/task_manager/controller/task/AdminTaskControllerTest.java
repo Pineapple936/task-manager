@@ -5,6 +5,7 @@ import static com.team.task_manager.jooq.generated.Tables.USERS;
 import static org.hamcrest.Matchers.hasItems;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.nullValue;
+import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -20,6 +21,7 @@ import com.team.task_manager.repository.user.entity.UserDto;
 import com.team.task_manager.service.security.entity.AuthenticatedUser;
 import com.team.task_manager.service.task.TaskService;
 import jakarta.servlet.Filter;
+import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -34,6 +36,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpSession;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -1489,6 +1492,124 @@ class AdminTaskControllerTest {
                 5, tasks.findById(task.id())
                         .orElseThrow()
                         .priority()
+        );
+    }
+
+    // Проверяет импорт CSV и JSON для двух разных владельцев через админку
+    @ParameterizedTest
+    @ValueSource(strings = {"csv", "json"})
+    void importsTasksForDifferentOwners(
+            String format
+    ) throws Exception {
+        String content = format.equals("csv")
+                ? """
+                        ownerUserId,name,description,priority,deadline,estimatedDurationMinutes
+                        %d,Первая,,5,,60
+                        %d,Вторая,,8,,30
+                        """.formatted(owner.id(), otherOwner.id())
+                : """
+                        [{"ownerUserId":%d,"name":"Первая","description":null,"priority":5,"deadline":null,"estimatedDurationMinutes":60},
+                         {"ownerUserId":%d,"name":"Вторая","description":null,"priority":8,"deadline":null,"estimatedDurationMinutes":30}]
+                        """
+                        .formatted(owner.id(), otherOwner.id());
+
+        mvc.perform(
+                multipart("/admin/tasks/import").session(adminSession)
+                        .file(
+                                new MockMultipartFile(
+                                        "file",
+                                        "tasks." + format,
+                                        "application/octet-stream",
+                                        content.getBytes(StandardCharsets.UTF_8)
+                                )
+                        )
+        )
+                .andExpect(status().isCreated())
+                .andExpect(content().string(""));
+
+        for (UserDto user : List.of(owner, otherOwner)) {
+            var imported = tasks.findAllByUserId(user.id());
+            assertEquals(1, imported.size());
+            var task = imported.getFirst();
+            assertEquals(user.id(), task.createdByUserId());
+            assertEquals(
+                    user.id()
+                            .equals(owner.id()) ? "Первая" : "Вторая",
+                    task.name()
+            );
+            assertEquals(TaskStatus.planned, task.status());
+            assertEquals(
+                    TaskMemberRole.owner, members.findRole(task.id(), user.id())
+                            .orElseThrow()
+            );
+        }
+        assertTrue(
+                tasks.findAllByUserId(admin.id())
+                        .isEmpty()
+        );
+    }
+
+    // Проверяет запрет административного импорта без входа и с ролью USER
+    @Test
+    void requiresAdminForTaskImport() throws Exception {
+        mvc.perform(multipart("/admin/tasks/import"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(multipart("/admin/tasks/import").session(session(owner)))
+                .andExpect(status().isForbidden());
+        assertTrue(
+                tasks.findAll()
+                        .isEmpty()
+        );
+    }
+
+    // Проверяет отказ от всего файла, если один из владельцев не существует
+    @ParameterizedTest
+    @ValueSource(strings = {"csv", "json"})
+    void rejectsAdminImportWithMissingOwner(
+            String format
+    ) throws Exception {
+        users.deleteById(otherOwner.id());
+        String content = format.equals("csv")
+                ? """
+                        ownerUserId,name,description,priority,deadline,estimatedDurationMinutes
+                        %d,A,,1,,
+                        %d,B,,2,,
+                        """.formatted(owner.id(), otherOwner.id())
+                : """
+                        [{"ownerUserId":%d,"name":"A","description":null,"priority":1,"deadline":null,"estimatedDurationMinutes":null},
+                         {"ownerUserId":%d,"name":"B","description":null,"priority":2,"deadline":null,"estimatedDurationMinutes":null}]
+                        """
+                        .formatted(owner.id(), otherOwner.id());
+
+        mvc.perform(
+                multipart("/admin/tasks/import").session(adminSession)
+                        .file(
+                                new MockMultipartFile(
+                                        "file",
+                                        "tasks." + format,
+                                        "application/octet-stream",
+                                        content.getBytes(StandardCharsets.UTF_8)
+                                )
+                        )
+        )
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("IMPORT_VALIDATION_ERROR"))
+                .andExpect(
+                        jsonPath("$.message").value(
+                                containsString(format.equals("csv") ? "CSV, строка 3" : "JSON[1]")
+                        )
+                )
+                .andExpect(
+                        jsonPath("$.message").value(
+                                containsString(
+                                        "ownerUserId: пользователь " + otherOwner.id()
+                                                + " не найден"
+                                )
+                        )
+                );
+        assertTrue(
+                tasks.findAll()
+                        .isEmpty()
         );
     }
 

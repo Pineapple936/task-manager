@@ -17,12 +17,13 @@ public record ImportedTask(
         @JsonProperty(required = true)
         String deadline,
         @JsonProperty(required = true)
-        Integer estimatedDurationMinutes
+        Integer estimatedDurationMinutes,
+        Long ownerUserId
 ) {
     public TaskDto toDto() {
         return new TaskDto(
                 null,
-                null,
+                ownerUserId,
                 name,
                 description == null ? "" : description,
                 priority,

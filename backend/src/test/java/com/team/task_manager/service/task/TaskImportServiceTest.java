@@ -12,6 +12,8 @@ import com.team.task_manager.service.task.importer.JsonTaskImporter;
 import com.team.task_manager.service.task.importer.ImportedTask;
 import com.team.task_manager.service.task.importer.TaskImporter;
 import com.team.task_manager.service.task.importer.TaskImportType;
+import com.team.task_manager.service.user.UserService;
+import com.team.task_manager.controller.error.exception.user.UserNotFoundException;
 import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.stream.Collectors;
@@ -24,6 +26,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 class TaskImportServiceTest {
     private final TaskService taskService = mock(TaskService.class);
+    private final UserService userService = mock(UserService.class);
     private int successfulImports;
     private final TaskImportService importService = new TaskImportService(
             List.of(
@@ -34,7 +37,8 @@ class TaskImportServiceTest {
                     )
             ),
             new TaskImportValidator(),
-            taskService
+            taskService,
+            userService
     );
 
     // Проверяет импорт JSON с оценкой длительности в минутах
@@ -541,6 +545,7 @@ class TaskImportServiceTest {
                         null,
                         1,
                         null,
+                        null,
                         null
                 )
         );
@@ -548,7 +553,8 @@ class TaskImportServiceTest {
         var service = new TaskImportService(
                 List.of(json, csv),
                 new TaskImportValidator(),
-                taskService
+                taskService,
+                userService
         );
 
         service.importTasks(
@@ -583,7 +589,8 @@ class TaskImportServiceTest {
                 () -> new TaskImportService(
                         List.of(new CsvTaskImporter(), new CsvTaskImporter()),
                         new TaskImportValidator(),
-                        taskService
+                        taskService,
+                        userService
                 )
         );
     }
@@ -679,6 +686,206 @@ class TaskImportServiceTest {
                 () -> importService.importTasks(file("tasks.csv", csv), 10L), missingField
         );
         verifyNoInteractions(taskService);
+    }
+
+    // Проверяет группировку задач по владельцам для CSV и JSON
+    @ParameterizedTest
+    @ValueSource(strings = {"csv", "json"})
+    void groupsAdminTasksByOwner(
+            String format
+    ) {
+        String content = format.equals("csv")
+                ? """
+                        name,description,priority,deadline,estimatedDurationMinutes,ownerUserId
+                        A,,5,,60,12
+                        B,,8,,30,25
+                        C,,2,,,12
+                        """
+                : """
+                        [{"name":"A","description":null,"priority":5,"deadline":null,"estimatedDurationMinutes":60,"ownerUserId":12},
+                         {"name":"B","description":null,"priority":8,"deadline":null,"estimatedDurationMinutes":30,"ownerUserId":25},
+                         {"name":"C","description":null,"priority":2,"deadline":null,"estimatedDurationMinutes":null,"ownerUserId":12}]
+                        """;
+
+        importService.importTasksForUsers(file("tasks." + format, content));
+
+        ArgumentCaptor<List<TaskDto>> firstOwnerTasks = ArgumentCaptor.captor();
+        verify(taskService).createAll(firstOwnerTasks.capture(), eq(12L));
+        assertEquals(
+                List.of("A", "C"), firstOwnerTasks.getValue()
+                        .stream()
+                        .map(TaskDto::name)
+                        .toList()
+        );
+        assertTrue(
+                firstOwnerTasks.getValue()
+                        .stream()
+                        .allMatch(
+                                task -> task.createdByUserId()
+                                        .equals(12L)
+                        )
+        );
+        verify(taskService).createAll(
+                argThat(
+                        tasks -> tasks.size() == 1 && tasks.getFirst()
+                                .name()
+                                .equals("B")
+                ), eq(25L)
+        );
+        verify(userService).findById(12L);
+        verify(userService).findById(25L);
+        verifyNoMoreInteractions(taskService, userService);
+    }
+
+    // Проверяет обязательный положительный целочисленный ID владельца
+    @ParameterizedTest
+    @ValueSource(strings = {"null", "0", "-1", "1.5", "9223372036854775808", "\"abc\""})
+    void rejectsInvalidAdminOwner(
+            String owner
+    ) {
+        String json = """
+                [{"name":"A","description":null,"priority":1,"deadline":null,"estimatedDurationMinutes":null,"ownerUserId":%s}]
+                """
+                .formatted(owner);
+        String csv = """
+                ownerUserId,name,description,priority,deadline,estimatedDurationMinutes
+                %s,A,,1,,
+                """.formatted(owner.equals("null") ? "" : owner);
+
+        assertThrows(
+                TaskImportException.class,
+                () -> importService.importTasksForUsers(file("tasks.json", json))
+        );
+        var exception = assertThrows(
+                TaskImportException.class,
+                () -> importService.importTasksForUsers(file("tasks.csv", csv))
+        );
+        assertTrue(
+                exception.getMessage()
+                        .contains("CSV, строка 2: ownerUserId:")
+        );
+        verifyNoInteractions(taskService, userService);
+    }
+
+    // Проверяет отказ административного импорта без поля или колонки владельца
+    @Test
+    void requiresOwnerFieldForAdminImport() {
+        for (var input : List.of(
+                file(
+                        "tasks.json",
+                        """
+                                [{"name":"A","description":null,"priority":1,"deadline":null,"estimatedDurationMinutes":null}]
+                                """
+                ),
+                file(
+                        "tasks.csv",
+                        "name,description,priority,deadline,estimatedDurationMinutes\nA,,1,,"
+                )
+        )) {
+            var exception = assertThrows(
+                    TaskImportException.class, () -> importService.importTasksForUsers(input)
+            );
+            assertTrue(
+                    exception.getMessage()
+                            .contains("ownerUserId")
+            );
+        }
+        verifyNoInteractions(taskService, userService);
+    }
+
+    // Проверяет ошибки всех отсутствующих владельцев до сохранения задач
+    @Test
+    void reportsMissingOwnersWithoutSaving() {
+        when(userService.findById(25L)).thenThrow(new UserNotFoundException(25L));
+        when(userService.findById(26L)).thenThrow(new UserNotFoundException(26L));
+        var exception = assertThrows(
+                TaskImportException.class,
+                () -> importService.importTasksForUsers(
+                        file(
+                                "tasks.json",
+                                """
+                                        [{"name":"A","description":null,"priority":1,"deadline":null,"estimatedDurationMinutes":null,"ownerUserId":12},
+                                         {"name":"B","description":null,"priority":1,"deadline":null,"estimatedDurationMinutes":null,"ownerUserId":25},
+                                         {"name":"C","description":null,"priority":1,"deadline":null,"estimatedDurationMinutes":null,"ownerUserId":26},
+                                         {"name":"D","description":null,"priority":1,"deadline":null,"estimatedDurationMinutes":null,"ownerUserId":25}]
+                                        """
+                        )
+                )
+        );
+
+        assertTrue(
+                exception.getMessage()
+                        .contains("JSON[1]: ownerUserId: пользователь 25 не найден")
+        );
+        assertTrue(
+                exception.getMessage()
+                        .contains("JSON[2]: ownerUserId: пользователь 26 не найден")
+        );
+        assertTrue(
+                exception.getMessage()
+                        .contains("JSON[3]: ownerUserId: пользователь 25 не найден")
+        );
+        verify(userService).findById(25L);
+        verify(userService).findById(26L);
+        verifyNoInteractions(taskService);
+    }
+
+    // Проверяет запрет назначения владельца через обычный импорт
+    @Test
+    void rejectsOwnerSelectionInOrdinaryImport() {
+        for (var input : List.of(
+                file(
+                        "tasks.json",
+                        """
+                                [{"name":"A","description":null,"priority":1,"deadline":null,"estimatedDurationMinutes":null,"ownerUserId":25}]
+                                """
+                ),
+                file(
+                        "tasks.csv",
+                        "ownerUserId,name,description,priority,deadline,estimatedDurationMinutes\n25,A,,1,,"
+                )
+        )) {
+            var exception = assertThrows(
+                    TaskImportException.class, () -> importService.importTasks(input, 10L)
+            );
+            assertTrue(
+                    exception.getMessage()
+                            .contains(
+                                    input.getOriginalFilename()
+                                            .endsWith(".csv")
+                                                    ? "CSV должен содержать заголовки"
+                                                    : "ownerUserId"
+                            )
+            );
+        }
+        verifyNoInteractions(taskService, userService);
+    }
+
+    // Проверяет общую XSD-валидацию задач административного импорта
+    @Test
+    void validatesAdminTaskFieldsBeforeSaving() {
+        var exception = assertThrows(
+                TaskImportException.class,
+                () -> importService.importTasksForUsers(
+                        file(
+                                "tasks.json",
+                                """
+                                        [{"name":"Верная","description":null,"priority":1,"deadline":null,"estimatedDurationMinutes":null,"ownerUserId":12},
+                                         {"name":"","description":null,"priority":11,"deadline":null,"estimatedDurationMinutes":null,"ownerUserId":25}]
+                                        """
+                        )
+                )
+        );
+
+        assertTrue(
+                exception.getMessage()
+                        .contains("JSON[1]: name:")
+        );
+        assertTrue(
+                exception.getMessage()
+                        .contains("JSON[1]: priority:")
+        );
+        verifyNoInteractions(taskService, userService);
     }
 
     private List<TaskDto> read(

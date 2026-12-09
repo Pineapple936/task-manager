@@ -1,18 +1,22 @@
 package com.team.task_manager.service.task;
 
 import com.team.task_manager.controller.error.exception.task.TaskImportException;
-import com.team.task_manager.repository.task.entity.TaskDto;
+import com.team.task_manager.controller.error.exception.user.UserNotFoundException;
 import com.team.task_manager.service.task.importer.ImportedTask;
 import com.team.task_manager.service.task.importer.TaskImporter;
 import com.team.task_manager.service.task.importer.TaskImportType;
+import com.team.task_manager.service.user.UserService;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 @Service
@@ -20,9 +24,11 @@ public class TaskImportService {
     private final Map<TaskImportType, TaskImporter> importers;
     private final TaskImportValidator validator;
     private final TaskService taskService;
+    private final UserService userService;
 
     public TaskImportService(
-            List<TaskImporter> importers, TaskImportValidator validator, TaskService taskService
+            List<TaskImporter> importers, TaskImportValidator validator, TaskService taskService,
+            UserService userService
     ) {
         this.importers = new HashMap<>();
         for (TaskImporter importer : importers) {
@@ -32,17 +38,64 @@ public class TaskImportService {
         }
         this.validator = validator;
         this.taskService = taskService;
+        this.userService = userService;
     }
 
     public void importTasks(
             MultipartFile file,
             Long userId
     ) {
-        taskService.createAll(read(file), userId);
+        List<ImportedTask> tasks = read(file, false);
+        validator.validate(tasks);
+        taskService.createAll(
+                tasks.stream()
+                        .map(ImportedTask::toDto)
+                        .toList(),
+                userId
+        );
     }
 
-    private List<TaskDto> read(
+    @Transactional
+    public void importTasksForUsers(
             MultipartFile file
+    ) {
+        List<ImportedTask> tasks = read(file, true);
+        validator.validateForAdmin(tasks);
+        Map<Long, List<ImportedTask>> tasksByOwner = new LinkedHashMap<>();
+        for (ImportedTask task : tasks) {
+            tasksByOwner.computeIfAbsent(task.ownerUserId(), id -> new ArrayList<>())
+                    .add(task);
+        }
+        List<String> errors = new ArrayList<>();
+        for (var entry : tasksByOwner.entrySet()) {
+            try {
+                userService.findById(entry.getKey());
+            } catch (UserNotFoundException exception) {
+                for (ImportedTask task : entry.getValue()) {
+                    errors.add(
+                            task.source() + ": ownerUserId: пользователь " + entry.getKey()
+                                    + " не найден"
+                    );
+                }
+            }
+        }
+        if (!errors.isEmpty()) {
+            throw new TaskImportException(String.join("\n", errors));
+        }
+        for (var entry : tasksByOwner.entrySet()) {
+            taskService.createAll(
+                    entry.getValue()
+                            .stream()
+                            .map(ImportedTask::toDto)
+                            .toList(),
+                    entry.getKey()
+            );
+        }
+    }
+
+    private List<ImportedTask> read(
+            MultipartFile file,
+            boolean forAdmin
     ) {
         TaskImporter importer = findImporter(file.getOriginalFilename());
         try {
@@ -61,15 +114,12 @@ public class TaskImportService {
                     offset,
                     content.length - offset
             )) {
-                records = importer.read(input);
+                records = forAdmin ? importer.readForAdmin(input) : importer.read(input);
             }
             if (records.isEmpty()) {
                 throw new TaskImportException("Файл должен содержать хотя бы одну задачу");
             }
-            validator.validate(records);
-            return records.stream()
-                    .map(ImportedTask::toDto)
-                    .toList();
+            return records;
         } catch (IOException exception) {
             throw new TaskImportException("Не удалось прочитать файл");
         }

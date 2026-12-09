@@ -19,6 +19,9 @@ import org.springframework.stereotype.Component;
 public class CsvTaskImporter implements TaskImporter {
     private static final List<String> HEADERS = List
             .of("name", "description", "priority", "deadline", "estimatedDurationMinutes");
+    private static final List<String> ADMIN_HEADERS = List.of(
+            "ownerUserId", "name", "description", "priority", "deadline", "estimatedDurationMinutes"
+    );
 
     @Override
     public TaskImportType type() {
@@ -28,6 +31,20 @@ public class CsvTaskImporter implements TaskImporter {
     @Override
     public List<ImportedTask> read(
             InputStream input
+    ) {
+        return read(input, HEADERS);
+    }
+
+    @Override
+    public List<ImportedTask> readForAdmin(
+            InputStream input
+    ) {
+        return read(input, ADMIN_HEADERS);
+    }
+
+    private List<ImportedTask> read(
+            InputStream input,
+            List<String> expectedHeaders
     ) {
         CSVFormat format = CSVFormat.RFC4180.builder()
                 .setHeader()
@@ -42,10 +59,11 @@ public class CsvTaskImporter implements TaskImporter {
                 )
         )) {
             List<String> headers = parser.getHeaderNames();
-            boolean validHeaders = headers.size() == HEADERS.size() && headers.containsAll(HEADERS);
+            boolean validHeaders = headers.size() == expectedHeaders.size()
+                    && headers.containsAll(expectedHeaders);
             if (!validHeaders) {
                 throw new TaskImportException(
-                        "CSV должен содержать заголовки name,description,priority,deadline,estimatedDurationMinutes"
+                        "CSV должен содержать заголовки " + String.join(",", expectedHeaders)
                 );
             }
             var records = parser.iterator();
@@ -86,6 +104,18 @@ public class CsvTaskImporter implements TaskImporter {
         String priority = record.get("priority");
         String deadline = record.get("deadline");
         String duration = record.get("estimatedDurationMinutes");
+        Long ownerUserId = null;
+        if (record.isMapped("ownerUserId")) {
+            String owner = record.get("ownerUserId");
+            try {
+                ownerUserId = owner.isEmpty() ? null : Long.valueOf(owner);
+            } catch (NumberFormatException exception) {
+                throw new TaskImportException(
+                        "CSV, строка " + line
+                                + ": ownerUserId: идентификатор должен быть целым числом"
+                );
+            }
+        }
         Integer estimatedDurationMinutes;
         try {
             estimatedDurationMinutes = duration.isEmpty() ? null : Integer.valueOf(duration);
@@ -104,7 +134,8 @@ public class CsvTaskImporter implements TaskImporter {
                         ? null
                         : DateTimeFormatter.ISO_OFFSET_DATE_TIME
                                 .format(OffsetDateTime.parse(deadline)),
-                estimatedDurationMinutes
+                estimatedDurationMinutes,
+                ownerUserId
         );
     }
 }

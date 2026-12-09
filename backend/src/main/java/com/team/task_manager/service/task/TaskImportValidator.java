@@ -43,6 +43,19 @@ public class TaskImportValidator {
     public void validate(
             List<ImportedTask> tasks
     ) {
+        validate(tasks, "task");
+    }
+
+    public void validateForAdmin(
+            List<ImportedTask> tasks
+    ) {
+        validate(tasks, "adminTask");
+    }
+
+    private void validate(
+            List<ImportedTask> tasks,
+            String rootName
+    ) {
         List<String> errors = new ArrayList<>();
         try {
             var document = DocumentBuilderFactory.newInstance()
@@ -50,7 +63,15 @@ public class TaskImportValidator {
                     .newDocument();
             var validator = schema.newValidator();
             for (ImportedTask task : tasks) {
-                Element root = document.createElement("task");
+                Element root = document.createElement(rootName);
+                if (rootName.equals("adminTask")) {
+                    field(root, "ownerUserId", task.ownerUserId());
+                } else if (task.ownerUserId() != null) {
+                    errors.add(
+                            task.source()
+                                    + ": ownerUserId: выбор владельца доступен только в административном импорте"
+                    );
+                }
                 field(root, "name", task.name());
                 field(root, "description", task.description());
                 field(root, "priority", task.priority());
@@ -108,6 +129,9 @@ public class TaskImportValidator {
             String field
     ) {
         return switch (field) {
+            case "ownerUserId" -> task.ownerUserId() == null
+                    ? "Владелец задачи обязателен"
+                    : "Идентификатор пользователя должен быть положительным";
             case "name" -> task.name() == null || task.name()
                     .isBlank()
                             ? "Название не должно быть пустым"

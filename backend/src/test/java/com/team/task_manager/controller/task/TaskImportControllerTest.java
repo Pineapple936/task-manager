@@ -18,6 +18,7 @@ import com.team.task_manager.service.task.TaskImportService;
 import com.team.task_manager.service.task.TaskImportValidator;
 import com.team.task_manager.service.task.importer.CsvTaskImporter;
 import com.team.task_manager.service.task.importer.JsonTaskImporter;
+import com.team.task_manager.service.user.UserService;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
@@ -46,7 +47,8 @@ class TaskImportControllerTest {
                         )
                 ),
                 new TaskImportValidator(),
-                taskService
+                taskService,
+                mock(UserService.class)
         );
         mvc = createMvc(importService);
         SecurityContextHolder.getContext()
@@ -201,7 +203,8 @@ class TaskImportControllerTest {
         var importService = new TaskImportService(
                 List.of(),
                 new TaskImportValidator(),
-                taskService
+                taskService,
+                mock(UserService.class)
         );
         var misconfiguredMvc = createMvc(importService);
 
