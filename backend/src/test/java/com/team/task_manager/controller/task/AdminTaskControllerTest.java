@@ -176,6 +176,76 @@ class AdminTaskControllerTest {
                 .andExpect(jsonPath("$.executionTimeMs").isNumber());
     }
 
+    // Проверяет поиск «ест» в названии «тест 1» с учётом доступа пользователя и
+    // администратора
+    @ParameterizedTest
+    @ValueSource(strings = {"ест", "ЕСТ"})
+    void findsSubstringInsideTaskName(
+            String query
+    ) throws Exception {
+        TaskDto own = createTask(owner, "тест 1", 5, null);
+        TaskDto shared = createTask(otherOwner, "ТЕСТ 2", 5, null);
+        TaskDto hidden = createTask(otherOwner, "тест 3", 5, null);
+        createTask(owner, "Другая задача", 5, null);
+        members.add(shared.id(), owner.id(), TaskMemberRole.viewer);
+
+        mvc.perform(
+                get("/tasks/search").param("name", query)
+                        .session(session(owner))
+        )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.length()").value(2))
+                .andExpect(
+                        jsonPath(
+                                "$.result[*].id", hasItems(
+                                        own.id()
+                                                .intValue(),
+                                        shared.id()
+                                                .intValue()
+                                )
+                        )
+                )
+                .andExpect(jsonPath("$.result[*].name", hasItems("тест 1", "ТЕСТ 2")));
+        mvc.perform(
+                get("/admin/tasks").param("query", query)
+                        .session(adminSession)
+        )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.length()").value(3))
+                .andExpect(
+                        jsonPath(
+                                "$.result[*].id", hasItems(
+                                        own.id()
+                                                .intValue(),
+                                        shared.id()
+                                                .intValue(),
+                                        hidden.id()
+                                                .intValue()
+                                )
+                        )
+                );
+        mvc.perform(
+                get("/admin/tasks").param("query", query)
+                        .param(
+                                "userId", owner.id()
+                                        .toString()
+                        )
+                        .session(adminSession)
+        )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.length()").value(2))
+                .andExpect(
+                        jsonPath(
+                                "$.result[*].id", hasItems(
+                                        own.id()
+                                                .intValue(),
+                                        shared.id()
+                                                .intValue()
+                                )
+                        )
+                );
+    }
+
     // Проверяет отказ для пустого поискового запроса в обычном контроллере задач
     @ParameterizedTest
     @ValueSource(strings = {"", "   "})
