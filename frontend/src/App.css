@@ -330,3 +330,9 @@ button.link-action { color:#235477; border-color:#8baaba; background:#f2f8fb; }
 .task-form-dialog { width:min(620px, calc(100% - 32px)); }
 .task-form-dialog textarea { resize:vertical; }
 .task-form-dialog input,.task-form-dialog select { width:100%; min-width:0; }
+
+.form-options { min-width:0; border:1px solid #e6bed5; border-radius:12px; padding:14px; }
+.form-options legend { font-weight:600; padding:0 6px; }
+.choice-list { display:grid; gap:7px; max-height:190px; overflow:auto; }
+.check-option { display:flex; align-items:center; gap:9px; font-weight:400; overflow-wrap:anywhere; }
+.check-option input[type=checkbox] { width:18px; height:18px; min-height:0; flex:none; accent-color:#851f56; }

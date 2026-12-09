@@ -10,6 +10,7 @@ const workspacePaths = {
   plan: '/app/recommended',
   top: '/app/top-priority',
   stats: '/app/statistics',
+  tags: '/app/tags',
 };
 
 function resolvePage(path, signedIn) {
@@ -132,10 +133,23 @@ function localDateTime(value) {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }
 
-function TaskForm({ task, onSave, onCancel }) {
+function TaskForm({ task, onSave, onCancel, tags = [] }) {
   const dialog = useRef(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+
+  const [selectedTags, setSelectedTags] = useState((task?.tags || []).map(tag => tag.id));
+  const [newTags, setNewTags] = useState([]);
+  const [tagName, setTagName] = useState('');
+  const tagChoices = [...new Map([...tags, ...(task?.tags || [])].map(tag => [tag.id, tag])).values()];
+  function queueTag() {
+    const name = tagName.trim();
+    if (!name) return;
+    const existing = tags.find(tag => tag.name.toLocaleLowerCase('ru') === name.toLocaleLowerCase('ru'));
+    if (existing) setSelectedTags(ids => [...new Set([...ids, existing.id])]);
+    else if (!newTags.some(tag => tag.toLocaleLowerCase('ru') === name.toLocaleLowerCase('ru'))) setNewTags(items => [...items, name]);
+    setTagName('');
+  }
 
   // showModal переносит фокус в форму и блокирует взаимодействие со списком за окном.
   useEffect(() => {
@@ -160,7 +174,7 @@ function TaskForm({ task, onSave, onCancel }) {
       : values;
     setBusy(true);
     setError('');
-    try { await onSave(changes); } catch (err) { setError(err.message); } finally { setBusy(false); }
+    try { await onSave(changes, { selectedTags, newTags }); } catch (err) { setError(err.message); } finally { setBusy(false); }
   }
   return <dialog ref={dialog} className="panel task-form-dialog" aria-labelledby="task-form-title"
     onCancel={event => { event.preventDefault(); if (!busy) onCancel(); }}>
@@ -173,6 +187,11 @@ function TaskForm({ task, onSave, onCancel }) {
         <label>Срок выполнения {(!task || task.deadline) && '*'}<input name="deadline" type="datetime-local" defaultValue={localDateTime(task?.deadline)} required={!task || Boolean(task.deadline)} /></label>
         <label>Статус<select name="status" defaultValue={task?.status || 'planned'}>{Object.entries(statuses).map(([key,title]) => <option key={key} value={key}>{title}</option>)}</select></label>
       </div>
+      <fieldset className="stack form-options"><legend>Теги</legend>
+        {tagChoices.length > 0 && <div className="choice-list">{tagChoices.map(tag => <label className="check-option" key={tag.id}><input type="checkbox" checked={selectedTags.includes(tag.id)} onChange={event => setSelectedTags(ids => event.target.checked ? [...ids, tag.id] : ids.filter(id => id !== tag.id))} />{tag.name}</label>)}</div>}
+        <div className="row">{newTags.map(name => <span className="tag" key={name}>{name}<button type="button" className="secondary" aria-label={'Убрать новый тег ' + name} onClick={() => setNewTags(items => items.filter(item => item !== name))}>×</button></span>)}</div>
+        <label>Свой тег<input value={tagName} maxLength={50} onChange={event => setTagName(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); queueTag(); } }} /></label><button type="button" className="secondary" disabled={!tagName.trim() || busy} onClick={queueTag}>Добавить тег в задачу</button>
+      </fieldset>
       {error && <p role="alert">{error}</p>}
       <div className="row">
         <button disabled={busy}>{busy ? 'Сохраняю…' : 'Сохранить'}</button>
@@ -431,6 +450,28 @@ function ConfirmDialog({ title, message, onConfirm, onClose }) {
   </dialog>;
 }
 
+function TagManager({ onChanged }) {
+  const [items, setItems] = useState(null);
+  const [name, setName] = useState('');
+  const [editing, setEditing] = useState(null);
+  const [remove, setRemove] = useState(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const reload = useCallback(async () => setItems(await api('/tags?scope=ASSIGNABLE')), []);
+  useEffect(() => { reload().catch(err => setError(err.message)); }, [reload]);
+  async function submit(event) {
+    event.preventDefault(); if (!name.trim() || busy) return;
+    setBusy(true); setError('');
+    try { await api(editing ? '/tags/' + editing.id : '/tags', editing ? 'PATCH' : 'POST', { name: name.trim() }); setEditing(null); setName(''); await reload(); await onChanged(); }
+    catch (err) { setError(err.message); } finally { setBusy(false); }
+  }
+  return <section className="panel stack"><h1>Теги</h1><p>Создавайте свои теги. Переименовывать и удалять можно только принадлежащие вам теги.</p>
+    <form className="row" onSubmit={submit}><label>{editing ? 'Новое название' : 'Название тега'}<input value={name} onChange={e => setName(e.target.value)} maxLength={50} required /></label><button disabled={busy}>{editing ? 'Сохранить' : 'Создать'}</button>{editing && <button type="button" className="secondary" onClick={() => {setEditing(null);setName('');}}>Отмена</button>}</form>
+    {error && <p role="alert">{error}</p>}{items === null ? <p role="status">Загрузка…</p> : items.length ? <ul className="record-list">{items.map(item => <li className="row" key={item.id}><span className="tag record-name">{item.name}</span><button className="secondary" disabled={busy} onClick={() => {setEditing(item);setName(item.name);}}>Изменить</button><button className="danger-action" disabled={busy} onClick={() => setRemove(item)}>Удалить</button></li>)}</ul> : <p>Тегов пока нет.</p>}
+    {remove && <ConfirmDialog title="Удаление тега" message={'Удалить тег «' + remove.name + '» из справочника?'} onClose={() => setRemove(null)} onConfirm={async () => { await api('/tags/' + remove.id, 'DELETE'); try { await reload(); await onChanged(); } catch (err) { setError('Тег удалён. Ошибка обновления: ' + err.message); } }} />}
+  </section>;
+}
+
 function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute }) {
   const adminUserId = user.role === 'ADMIN' ? user.id : null;
   const [tasks, setTasks] = useState([]);
@@ -632,29 +673,41 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
     }
   }
 
-  async function save(values) {
-    if (editor.task) {
-      if (Object.keys(values).length) await api('/tasks/' + editor.task.id, 'PATCH', values);
-      if (values.status) setStatusFeedback({ id: editor.task.id, message: 'Статус сохранён.', success: true });
-      if (details?.id === editor.task.id) { try { setDetails(await api('/tasks/' + editor.task.id)); } catch (err) { setError('Задача сохранена, но обновить её не удалось: ' + err.message); } }
-    } else {
-      const { status: nextStatus, ...createValues } = values;
-      const created = await api('/tasks', 'POST', createValues);
-      if (nextStatus !== 'planned') {
-        try { await api('/tasks/' + created.id, 'PATCH', { status: nextStatus }); }
-        catch (err) { setError('Задача создана, но статус не сохранён: ' + err.message); }
-      }
+  async function save(values, { selectedTags, newTags }) {
+    setError('');
+    const { status: nextStatus, ...baseValues } = values;
+    let saved = editor.task;
+    if (saved) {
+      if (Object.keys(baseValues).length) await api('/tasks/' + saved.id, 'PATCH', baseValues);
+    } else saved = await api('/tasks', 'POST', baseValues);
+    const problems = [];
+    const attempt = async (label, action) => { try { return await action(); } catch (err) { problems.push(label + ': ' + err.message); return null; } };
+    const base = '/tasks/' + saved.id;
+    const oldTags = new Set((saved.tags || []).map(tag => tag.id));
+    const desired = new Set(selectedTags);
+    for (const name of newTags) {
+      const tag = await attempt('Создание тега «' + name + '»', () => api('/tags', 'POST', { name }));
+      if (tag) desired.add(tag.id);
+    }
+    for (const id of oldTags) if (!desired.has(id)) await attempt('Удаление тега из задачи', () => api(base + '/tags/' + id, 'DELETE'));
+    for (const id of desired) if (!oldTags.has(id)) await attempt('Добавление тега к задаче', () => api(base + '/tags/' + id, 'POST'));
+    if (nextStatus && nextStatus !== saved.status) {
+      try { await api(base, 'PATCH', { status: nextStatus }); setStatusFeedback({ id: saved.id, message: 'Статус сохранён.', success: true }); }
+      catch (err) { problems.push('Статус: ' + err.message); }
     }
     setEditor(null);
-    load().catch(err => setError(err.message));
+    if (details?.id === saved.id) await attempt('Обновление задачи', async () => setDetails(await api(base)));
+    await attempt('Обновление тегов', async () => setTags(await api('/tags')));
+    await attempt('Обновление списка', load);
+    if (problems.length) setError('Основные данные сохранены. Не все операции выполнены: ' + problems.join(' · ') + '. Откройте задачу снова для исправления.');
   }
 
   return <main className="workspace stack">
     <header className="row heading"><strong>Taskflow</strong><span>{user.username}</span><button className="secondary" onClick={onLogout}>Выйти</button></header>
-    {(allTasks.length > 0 || tab !== 'tasks') && <nav aria-label="Разделы" className="row">{Object.entries({ tasks: 'Задачи', plan: 'Рекомендуемый порядок', top: 'Высший приоритет', stats: 'Статистика' }).map(([key, title]) =>
+    {(allTasks.length > 0 || tab !== 'tasks') && <nav aria-label="Разделы" className="row">{Object.entries({ tasks: 'Задачи', plan: 'Рекомендуемый порядок', top: 'Высший приоритет', stats: 'Статистика', tags: 'Теги' }).map(([key, title]) =>
       <button key={key} aria-pressed={tab === key} className={tab === key ? '' : 'secondary'} onClick={() => onTabChange(key)}>{title}</button>)}</nav>}
     {error && !details && <p role="alert">{error}</p>}
-    {tab !== 'tasks' ? <Insights key={tab} tab={tab} onOpenTask={open} adminUserId={adminUserId} /> : <>
+    {tab === 'tags' ? <TagManager onChanged={async () => { setTags(await api('/tags')); await load(); }} /> : tab !== 'tasks' ? <Insights key={tab} tab={tab} onOpenTask={open} adminUserId={adminUserId} /> : <>
       {!listReady ? <p role="status">Загружаю задачи…</p> : !allTasks.length ? <section className="panel empty-tasks">
         <svg className="empty-icon" viewBox="0 0 80 80" aria-hidden="true"><rect x="16" y="12" width="48" height="60" rx="8" fill="none" stroke="currentColor" strokeWidth="3"/><rect x="29" y="7" width="22" height="12" rx="4" fill="currentColor"/><path d="M25 33h6m6 0h18M25 45h6m6 0h18M25 57h6m6 0h18" stroke="currentColor" strokeWidth="3" strokeLinecap="round"/><circle cx="63" cy="62" r="12" fill="currentColor"/><path d="M57 62h12m-6-6v12" stroke="white" strokeWidth="2"/></svg>
         <h1>У вас пока нет задач</h1><p>Создайте свою первую задачу или загрузите существующие задачи из файла, чтобы начать работу.</p>
@@ -726,7 +779,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
           <ExecutionTime label="Поиск по дереву" value={timings.search} />
         </div>}
       </section>}
-      {editor && <TaskForm key={editor.task?.id || 'new'} task={editor.task} onSave={save} onCancel={() => setEditor(null)} />}
+      {editor && <TaskForm key={editor.task?.id || 'new'} task={editor.task} tags={tags} onSave={save} onCancel={() => setEditor(null)} />}
       {listReady && allTasks.length > 0 && !tasks.length && <p className="panel">По выбранным условиям задачи не найдены.</p>}
       {tasks.map(task => {
         const expanded = details?.id === task.id;
