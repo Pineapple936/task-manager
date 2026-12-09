@@ -849,9 +849,11 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
               onClick={() => runCardAction(task, 'link')}>↗ Связать</button>
             <button type="button" className="secondary" disabled={busy || checkingPermission !== null}
               onClick={() => runCardAction(task, 'edit')}>✎ Изменить</button></>}
-            {(user.role === 'ADMIN' || (role !== 'viewer' && role !== 'editor')) && <button type="button" className="danger-action" disabled={busy || checkingPermission !== null}
-              onClick={() => runCardAction(task, 'delete')}>Удалить</button>}
+            <button type="button" className="danger-action" disabled={busy || checkingPermission !== null || (user.role !== 'ADMIN' && (role === 'viewer' || role === 'editor'))}
+              title={user.role !== 'ADMIN' && (role === 'viewer' || role === 'editor') ? 'Удалить задачу может только владелец' : undefined}
+              onClick={() => runCardAction(task, 'delete')}>Удалить</button>
           </div>
+          {user.role !== 'ADMIN' && (role === 'viewer' || role === 'editor') && <small className="task-action-hint">Удалить задачу может только её владелец.</small>}
           {checkingPermission === task.id && <p role="status">Проверяю права…</p>}
           {permissionFeedback?.id === task.id && <p role="alert">{permissionFeedback.message}</p>}
         </article>;

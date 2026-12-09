@@ -361,3 +361,6 @@ button.link-action { color:#235477; border-color:#8baaba; background:#f2f8fb; }
 .plan-modes { gap: 8px; }
 .plan-modes button { flex: 1 1 155px; }
 .plan-selection { background: white; }
+
+.task-action-hint { color: #72596a; font-size: .86rem; }
+button.danger-action:disabled { cursor: not-allowed; }
