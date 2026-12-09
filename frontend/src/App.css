@@ -328,6 +328,12 @@ button.link-action { color:#235477; border-color:#8baaba; background:#f2f8fb; }
 .chain-list li { border:1px solid #e7bfd4; padding:10px; border-radius:12px; }
 .chain-list button { min-width:40px; padding:6px; }
 
+.blocked-indicator { display:inline-flex; position:relative; justify-self:start; }
+ .blocked-trigger { display:inline-grid; place-items:center; cursor:help;  border:1px solid #8a5a08; background:#fff0c7; color:#754700; min-width:32px; min-height:32px; padding:2px; border-radius:50%; font-weight:800; }
+.blocked-trigger:hover { background:#ffdf89; }
+.blocked-tooltip { display:none; position:absolute; z-index:4; top:calc(100% + 6px); left:0; width:max-content; max-width:min(300px, 75vw); padding:10px 12px; background:#392332; color:white; border-radius:8px; font-size:.88rem; box-shadow:0 4px 15px #0002; }
+.blocked-indicator:hover .blocked-tooltip,.blocked-indicator:focus-within .blocked-tooltip { display:block; }
+
 /* Множественный выбор задач */
 .chain-list { max-height: min(45dvh, 360px); overflow-y: auto; padding: 3px; margin: 0; }
 .chain-list .record-name { min-width: 0; overflow-wrap: anywhere; }
@@ -348,3 +354,10 @@ button.link-action { color:#235477; border-color:#8baaba; background:#f2f8fb; }
 .member-edit-row strong { flex: 1 1 110px; overflow-wrap: anywhere; }
 .member-edit-row select { width: auto; flex: 1 1 120px; }
 .member-edit-row button { font-size: .9rem; padding: 6px 10px; }
+
+/* Режимы рекомендаций */
+.recommendation-controls { border: 1px solid #efbfd7; border-radius: 14px; padding: clamp(12px, 3vw, 22px); background: #fffafd; }
+.recommendation-controls h2 { font-size: 1.2rem; }
+.plan-modes { gap: 8px; }
+.plan-modes button { flex: 1 1 155px; }
+.plan-selection { background: white; }

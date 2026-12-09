@@ -257,13 +257,20 @@ function TaskDetails({ task, onClose }) {
   </section>;
 }
 
+function BlockedIndicator({ task }) {
+  const unfinished = (task.dependencies || []).filter(dep => dep.status !== 'completed');
+  if (task.status === 'completed' || !unfinished.length) return null;
+  const message = 'Сначала выполнить: ' + unfinished.map(dep => dep.name).join(', ');
+  return <span className="blocked-indicator"><span className="blocked-trigger" tabIndex={0} role="img" aria-label={message}>!</span><span className="blocked-tooltip" role="tooltip">{message}</span></span>;
+}
+
 function TaskRanking({ tasks, isPlan }) {
   if (!tasks.length) return <p className="insight-empty">Задач пока нет.</p>;
   return <ol className="ranking-list" role="list">
     {tasks.map((task, index) => <li key={task.id}>
       <span className="ranking-position" aria-hidden="true">{index + 1}</span>
       <div className="ranking-task">
-        <div className="row"><h2 className="task-name">{task.name}</h2></div>
+        <div className="row"><h2 className="task-name">{task.name}</h2><BlockedIndicator task={task}/></div>
         <div className="row">
           <TaskStatus status={task.status} />
           <span className="task-role">Приоритет {task.priority}</span>
@@ -327,25 +334,61 @@ function topPriorityPath(n, adminUserId, algorithm) {
   return '/tasks/top-priority?' + params;
 }
 
-function Insights({ tab, adminUserId }) {
+function recommendedPath(ids = null) {
+  if (ids === null) return '/tasks/recommended';
+  const unique = [...new Set(ids)];
+  if (!unique.length || unique.some(id => !Number.isSafeInteger(id) || id < 1)) throw new Error('Выберите хотя бы одну доступную задачу.');
+  return '/tasks/recommended?' + new URLSearchParams({taskIds: unique.join(',')});
+}
+
+function Insights({ tab, adminUserId, allTasks, listReady, listError }) {
   const [algorithm, setAlgorithm] = useState('BST');
   const [count, setCount] = useState(5);
   const [countInput, setCountInput] = useState('5');
+  const [selected, setSelected] = useState([]);
+  const [selection, setSelection] = useState(null);
+  const [mode, setMode] = useState('all');
+  const [search, setSearch] = useState('');
+  const [revision, setRevision] = useState(0);
+  const activeTasks = allTasks.filter(task => task.status !== 'completed');
+  const activeIds = new Set(activeTasks.map(task => task.id));
+  const draft = selected.filter(id => activeIds.has(id));
+  const matching = activeTasks.filter(task => task.name.toLocaleLowerCase('ru').includes(search.trim().toLocaleLowerCase('ru')));
+  const requested = selection === null ? activeTasks : activeTasks.filter(task => selection.includes(task.id));
+
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
+  const returnedIds = new Set((result?.tasks || []).map(task => task.id));
+  const excluded = requested.filter(task => !returnedIds.has(task.id));
   useEffect(() => {
     let active = true;
     setResult(null);
     setError('');
     const request = tab === 'stats' ? api('/statistics/task') : fetchTaskList(tab === 'plan'
-      ? '/tasks/recommended'
+      ? recommendedPath(selection)
       : topPriorityPath(count, adminUserId, algorithm));
     request.then(data => { if (active) setResult(data); })
       .catch(err => { if (active) setError(err.message); });
     return () => { active = false; };
-  }, [tab, algorithm, count, adminUserId]);
+  }, [tab, algorithm, count, adminUserId, selection, revision]);
   return <section className="panel stack">
     <h1>{tab === 'plan' ? 'Рекомендуемый порядок' : tab === 'top' ? 'Высший приоритет' : 'Статистика'}</h1>
+    {tab === 'plan' && <section className="recommendation-controls stack" aria-labelledby="recommendation-heading">
+      <h2 id="recommendation-heading">Какие задачи включить?</h2>
+      <p>Получите порядок всех незавершённых задач или выберите нужные. Сервер учитывает зависимости, приоритеты и сроки.</p>
+      <div className="row plan-modes" role="group" aria-label="Режим рекомендаций">
+        <button type="button" aria-pressed={mode === 'all'} className={mode === 'all' ? '' : 'secondary'} onClick={() => {setMode('all');setSelection(null);setRevision(n => n+1);}}>Все задачи</button>
+        <button type="button" aria-pressed={mode === 'selected'} className={mode === 'selected' ? '' : 'secondary'} onClick={() => setMode('selected')}>Выбрать задачи</button>
+      </div>
+      {mode === 'selected' && <div className="box stack plan-selection">
+        <label>Найти в списке<input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Название задачи" /></label>
+        <div className="row heading"><strong>Выбрано: {draft.length} из {activeTasks.length}</strong><div className="row"><button type="button" className="secondary" disabled={!matching.length} onClick={() => setSelected(ids => [...new Set([...ids, ...matching.map(task => task.id)])])}>{search.trim() ? 'Выбрать найденные' : 'Выбрать все'}</button><button type="button" className="secondary" disabled={!draft.length} onClick={() => setSelected([])}>Очистить</button></div></div>
+        {listError && <p role="alert">Не удалось загрузить список: {listError}</p>}
+        {!listReady ? (listError ? null : <p role="status">Загрузка списка задач…</p>) : !matching.length ? <p>{activeTasks.length ? 'По этому названию ничего не найдено.' : 'Нет незавершённых задач.'}</p> : <div className="choice-list recommendation-choices">{matching.map(item => <label className="check-option" key={item.id}><input type="checkbox" checked={draft.includes(item.id)} onChange={event => setSelected(ids => event.target.checked ? [...new Set([...ids,item.id])] : ids.filter(id => id !== item.id))}/><span className="record-name">{item.name}</span><TaskStatus status={item.status}/></label>)}</div>}
+        <button type="button" disabled={!draft.length} onClick={() => {setSelection([...draft]);setRevision(n => n+1);}}>Рассчитать для выбранных ({draft.length})</button>
+        <small>Выбор можно менять. Новый порядок появится после нажатия кнопки расчёта.</small>
+      </div>}
+    </section>}
     {tab === 'top' && <div className="row insight-controls">
       {adminUserId != null && <label>Алгоритм<select value={algorithm} onChange={event => setAlgorithm(event.target.value)}>{Object.entries(algorithms).map(([key, title]) => <option key={key} value={key}>{title}</option>)}</select></label>}
       <form className="row" onSubmit={event => { event.preventDefault(); setCount(Number(countInput)); }}>
@@ -358,7 +401,9 @@ function Insights({ tab, adminUserId }) {
       ? <TaskStatistics data={result} />
       : <>
         <ExecutionTime label={tab === 'plan' ? 'Расчёт порядка' : 'Подбор задач'} value={result.executionTimeMs} />
+        {tab === 'plan' && <div className="row heading"><h2>{selection === null ? 'Порядок всех задач' : 'Порядок выбранных задач'}</h2><span className="task-role">В результате: {result.tasks.length}{listReady ? ' из ' + requested.length : ''}</span></div>}
         <TaskRanking tasks={result.tasks} isPlan={tab === 'plan'} />
+        {tab === 'plan' && listReady && excluded.length > 0 && <section className="box stack"><h3>Не вошли в рекомендуемый порядок ({excluded.length})</h3><p>Сервер исключил эти задачи из расчёта. Обычно это происходит, когда незавершённая предшествующая задача не включена в выбор или недоступна.</p><ul className="record-list">{excluded.map(task => <li key={task.id} className="row"><span className="record-name">{task.name}</span><BlockedIndicator task={task}/></li>)}</ul></section>}
       </>}
   </section>;
 }
@@ -706,7 +751,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
     {(allTasks.length > 0 || tab !== 'tasks') && <nav aria-label="Разделы" className="row">{Object.entries({ tasks: 'Задачи', plan: 'Рекомендуемый порядок', top: 'Высший приоритет', stats: 'Статистика', tags: 'Теги' }).map(([key, title]) =>
       <button key={key} aria-pressed={tab === key} className={tab === key ? '' : 'secondary'} onClick={() => onTabChange(key)}>{title}</button>)}</nav>}
     {error && !details && <p role="alert">{error}</p>}
-    {routeTaskId ? (details ? <TaskDetails task={details} onClose={closeDetails}/> : <section className="panel stack"><p role={error ? 'alert' : 'status'}>{error || 'Загружаю задачу…'}</p><button className="secondary" onClick={closeDetails}>К списку задач</button></section>) : tab === 'tags' ? <TagManager onChanged={async () => { setTags(await api('/tags')); await load(); }} /> : tab !== 'tasks' ? <Insights key={tab} tab={tab} adminUserId={adminUserId} /> : <>
+    {routeTaskId ? (details ? <TaskDetails task={details} onClose={closeDetails}/> : <section className="panel stack"><p role={error ? 'alert' : 'status'}>{error || 'Загружаю задачу…'}</p><button className="secondary" onClick={closeDetails}>К списку задач</button></section>) : tab === 'tags' ? <TagManager onChanged={async () => { setTags(await api('/tags')); await load(); }} /> : tab !== 'tasks' ? <Insights key={tab} tab={tab} adminUserId={adminUserId} allTasks={allTasks} listReady={listReady} /> : <>
       {!listReady ? <p role="status">Загружаю задачи…</p> : !allTasks.length ? <section className="panel empty-tasks">
         <svg className="empty-icon" viewBox="0 0 80 80" aria-hidden="true"><rect x="16" y="12" width="48" height="60" rx="8" fill="none" stroke="currentColor" strokeWidth="3"/><rect x="29" y="7" width="22" height="12" rx="4" fill="currentColor"/><path d="M25 33h6m6 0h18M25 45h6m6 0h18M25 57h6m6 0h18" stroke="currentColor" strokeWidth="3" strokeLinecap="round"/><circle cx="63" cy="62" r="12" fill="currentColor"/><path d="M57 62h12m-6-6v12" stroke="white" strokeWidth="2"/></svg>
         <h1>У вас пока нет задач</h1><p>Создайте свою первую задачу или загрузите существующие задачи из файла, чтобы начать работу.</p>
@@ -785,7 +830,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
         const role = expanded ? details.members.find(member => member.userId === user.id)?.role : taskRoles[task.id];
         return <article className="panel stack" key={task.id}>
           <div className="row">
-            <h2 className="task-name">{task.name}</h2>
+            <h2 className="task-name">{task.name}</h2><BlockedIndicator task={task}/>
             {roleLabels[role] && <span className="task-role">Твоя роль: {roleLabels[role]}</span>}
           </div>
           <div className="row task-card-meta">
@@ -796,7 +841,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
               {statusFeedback.message}
             </p>}
           </div>
-          {task.dependencies.length > 0 && <div className="row task-dependency-preview"><span>Сначала выполнить:</span><span>{task.dependencies.map(dep => dep.name).join(', ')}</span></div>}
+
           <div className="row">{task.tags.map(tag => <span className="tag" key={tag.id}>{tag.name}</span>)}</div>
           <div className="row">
             {role === 'viewer' && user.role !== 'ADMIN' && <a className="read-task-link" href={'/app/tasks/' + task.id}>Подробнее</a>}
