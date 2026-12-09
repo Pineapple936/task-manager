@@ -547,6 +547,8 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
   const [allTasks, setAllTasks] = useState([]);
   const [listReady, setListReady] = useState(false);
   const [tags, setTags] = useState([]);
+  const [tagFilter, setTagFilter] = useState('');
+  const visibleTags = [...new Map(allTasks.flatMap(task => task.tags || []).map(tag => [tag.id, tag])).values()].sort((a,b) => a.name.localeCompare(b.name, 'ru'));
   const [directory, setDirectory] = useState(null);
   useEffect(() => { if (user.role !== 'ADMIN') return; let active = true; api('/admin/users').then(items => { if (active) setDirectory(items); }).catch(err => { if (active) setError(err.message); }); return () => {active = false;}; }, [user.role]);
   const [details, setDetails] = useState(null);
@@ -578,6 +580,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
     setTimings(null);
     const params = new URLSearchParams();
     if (status) params.set('status', status);
+    if (tagFilter) params.set('tagIds', tagFilter);
     if (priority !== '') params.set('priority', priority);
     if (!invalidDateRange) {
       if (deadlineFrom) params.set('deadlineFrom', deadlineBoundary(deadlineFrom, false));
@@ -610,7 +613,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
     } catch (err) {
       if (request === requestNumber.current) throw err;
     }
-  }, [status, priority, deadlineFrom, deadlineTo, invalidDateRange, sort, direction, sortAlgorithm, query, adminUserId]);
+  }, [status, tagFilter, priority, deadlineFrom, deadlineTo, invalidDateRange, sort, direction, sortAlgorithm, query, adminUserId]);
 
   useEffect(() => {
     // Справочник тегов загружается целиком, независимо от фильтров задач.
@@ -831,11 +834,12 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
                   {Array.from({ length: 11 }, (_, n) => <option key={n} value={n}>{n}</option>)}
                 </select>
               </label>
+              <label>Тег<select value={tagFilter} onChange={event => setTagFilter(event.target.value)}><option value="">Все теги</option>{tagFilter && !visibleTags.some(tag => String(tag.id) === tagFilter) && <option value={tagFilter}>Выбранный тег (нет задач)</option>}{visibleTags.map(tag => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</select></label>
               <label>Срок от<input type="date" value={deadlineFrom} onChange={event => setDeadlineFrom(event.target.value)} /></label>
               <label>Срок до<input type="date" value={deadlineTo} onChange={event => setDeadlineTo(event.target.value)} /></label>
             </div>
-            {(status || priority !== '' || deadlineFrom || deadlineTo) && <button type="button" className="secondary task-filter-reset"
-              onClick={() => { setStatus(''); setPriority(''); setDeadlineFrom(''); setDeadlineTo(''); }}>Сбросить фильтры</button>}
+            {(status || priority !== '' || deadlineFrom || deadlineTo || tagFilter) && <button type="button" className="secondary task-filter-reset"
+              onClick={() => { setStatus(''); setPriority(''); setDeadlineFrom(''); setDeadlineTo(''); setTagFilter(''); }}>Сбросить фильтры</button>}
             {invalidDateRange && <p role="alert">Начальная дата позже конечной. Фильтр по сроку пока не применяется.</p>}
           </section>
           <section className="task-tool" aria-labelledby="sort-heading">
