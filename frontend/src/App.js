@@ -133,12 +133,15 @@ function localDateTime(value) {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }
 
-function TaskForm({ task, onSave, onCancel, tags = [], directory, user }) {
+function TaskForm({ task, onSave, onCancel, tags = [], directory, user, allTasks = [] }) {
   const dialog = useRef(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
   const [newMembers, setNewMembers] = useState([]);
+  const [dependencies, setDependencies] = useState((task?.dependencies || []).map(item => item.id));
+  const [dependencySearch, setDependencySearch] = useState('');
+  const dependencyChoices = [...new Map([...allTasks, ...(task?.dependencies || [])].map(item => [item.id, item])).values()].filter(item => item.id !== task?.id);
   const [selectedTags, setSelectedTags] = useState((task?.tags || []).map(tag => tag.id));
   const [newTags, setNewTags] = useState([]);
   const [tagName, setTagName] = useState('');
@@ -175,7 +178,7 @@ function TaskForm({ task, onSave, onCancel, tags = [], directory, user }) {
       : values;
     setBusy(true);
     setError('');
-    try { await onSave(changes, { selectedTags, newTags, newMembers }); } catch (err) { setError(err.message); } finally { setBusy(false); }
+    try { await onSave(changes, { selectedTags, newTags, newMembers, dependencies }); } catch (err) { setError(err.message); } finally { setBusy(false); }
   }
   return <dialog ref={dialog} className="panel task-form-dialog" aria-labelledby="task-form-title"
     onCancel={event => { event.preventDefault(); if (!busy) onCancel(); }}>
@@ -192,6 +195,10 @@ function TaskForm({ task, onSave, onCancel, tags = [], directory, user }) {
         {tagChoices.length > 0 && <div className="choice-list">{tagChoices.map(tag => <label className="check-option" key={tag.id}><input type="checkbox" checked={selectedTags.includes(tag.id)} onChange={event => setSelectedTags(ids => event.target.checked ? [...ids, tag.id] : ids.filter(id => id !== tag.id))} />{tag.name}</label>)}</div>}
         <div className="row">{newTags.map(name => <span className="tag" key={name}>{name}<button type="button" className="secondary" aria-label={'Убрать новый тег ' + name} onClick={() => setNewTags(items => items.filter(item => item !== name))}>×</button></span>)}</div>
         <label>Свой тег<input value={tagName} maxLength={50} onChange={event => setTagName(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); queueTag(); } }} /></label><button type="button" className="secondary" disabled={!tagName.trim() || busy} onClick={queueTag}>Добавить тег в задачу</button>
+      </fieldset>
+      <fieldset className="stack form-options"><legend>Предшествующие задачи</legend><p>Эти задачи должны быть выполнены раньше текущей.</p><label>Найти задачу<input value={dependencySearch} onChange={e => setDependencySearch(e.target.value)} /></label>
+        <div className="choice-list">{dependencyChoices.filter(item => dependencies.includes(item.id) || item.name.toLocaleLowerCase('ru').includes(dependencySearch.toLocaleLowerCase('ru'))).map(item => <label className="check-option" key={item.id}><input type="checkbox" checked={dependencies.includes(item.id)} onChange={event => setDependencies(ids => event.target.checked ? [...ids, item.id] : ids.filter(id => id !== item.id))} />{item.name}</label>)}</div>
+        {!dependencyChoices.length && <small>Других задач пока нет.</small>}
       </fieldset>
       {(!task || user.role === 'ADMIN' || task.members.some(member => member.userId === user.id && member.role === 'owner')) && <fieldset className="stack form-options"><legend>Участники</legend>
         {newMembers.map(member => <div className="row" key={member.userId}><span className="record-name">{member.username || 'Участник по ID'} · {roleLabels[member.role]}</span><button type="button" className="secondary" onClick={() => setNewMembers(items => items.filter(item => item.userId !== member.userId))}>Убрать</button></div>)}
@@ -685,7 +692,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
     }
   }
 
-  async function save(values, { selectedTags, newTags, newMembers }) {
+  async function save(values, { selectedTags, newTags, newMembers, dependencies }) {
     setError('');
     const { status: nextStatus, ...baseValues } = values;
     let saved = editor.task;
@@ -703,6 +710,11 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
     }
     for (const id of oldTags) if (!desired.has(id)) await attempt('Удаление тега из задачи', () => api(base + '/tags/' + id, 'DELETE'));
     for (const id of desired) if (!oldTags.has(id)) await attempt('Добавление тега к задаче', () => api(base + '/tags/' + id, 'POST'));
+    const oldDeps = new Set((saved.dependencies || []).map(item => item.id));
+    const desiredDeps = new Set(dependencies);
+    const depName = id => [...allTasks, ...(saved.dependencies || [])].find(item => item.id === id)?.name || 'задача';
+    for (const id of oldDeps) if (!desiredDeps.has(id)) await attempt('Удаление связи с «' + depName(id) + '»', () => api(base + '/dependencies/' + id, 'DELETE'));
+    for (const id of desiredDeps) if (!oldDeps.has(id)) await attempt('Связь с «' + depName(id) + '»', () => api(base + '/dependencies/' + id, 'POST'));
     for (const member of newMembers) await attempt('Добавление участника ' + (member.username || ''), () => api(base + '/members', 'POST', { userId: member.userId, role: member.role }));
     if (nextStatus && nextStatus !== saved.status) {
       try { await api(base, 'PATCH', { status: nextStatus }); setStatusFeedback({ id: saved.id, message: 'Статус сохранён.', success: true }); }
@@ -792,7 +804,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
           <ExecutionTime label="Поиск по дереву" value={timings.search} />
         </div>}
       </section>}
-      {editor && <TaskForm key={editor.task?.id || 'new'} task={editor.task} tags={tags} directory={directory} user={user} onSave={save} onCancel={() => setEditor(null)} />}
+      {editor && <TaskForm key={editor.task?.id || 'new'} task={editor.task} tags={tags} directory={directory} user={user} allTasks={allTasks} onSave={save} onCancel={() => setEditor(null)} />}
       {listReady && allTasks.length > 0 && !tasks.length && <p className="panel">По выбранным условиям задачи не найдены.</p>}
       {tasks.map(task => {
         const expanded = details?.id === task.id;
