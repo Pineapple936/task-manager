@@ -241,9 +241,6 @@ paths:
         Остальные фильтры, поля сортировки и формат ответа совпадают с GET /tasks.
         Алгоритм выбирается параметром algorithm: MERGE, QUICK или INSERTION, по умолчанию MERGE.
         Без sortBy сортировка алгоритмом не выполняется.
-        executionTimeMs включает фильтрацию в памяти, построение КМП и поиск при непустом query,
-        а также запрошенную сортировку.
-        SQL-выборка, в том числе фильтр по участнику, и сборка ответа в замер не входят.
       operationId: getAdminTasks
       parameters:
         - $ref: '#/components/parameters/UserIdFilter'
@@ -265,11 +262,11 @@ paths:
         - $ref: '#/components/parameters/SortAlgorithm'
       responses:
         '200':
-          description: Список задач и время выполнения алгоритмов
+          description: Список задач
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/TaskListAlgorithmResponse'
+                $ref: '#/components/schemas/TaskList'
         '400':
           $ref: '#/components/responses/ValidationError'
         '401':
@@ -385,11 +382,9 @@ paths:
         Для отсутствующего пользователя возвращается пустой список.
         Учитываются все статусы, включая выполненные и заблокированные зависимостями задачи.
         Порядок: приоритет по убыванию, дедлайн по возрастанию (без дедлайна — в конце), ID по возрастанию.
-        Если N больше количества задач, возвращаются все выбранные задачи; при отсутствии задач result содержит пустой массив.
+        Если N больше количества задач, возвращаются все выбранные задачи; при отсутствии задач возвращается пустой массив.
         Алгоритм выбирается параметром algorithm: BST, QUICK, MERGE или INSERTION, по умолчанию BST.
         BST использует собственное AVL-дерево, остальные варианты — полную сортировку.
-        executionTimeMs включает построение дерева и выбор Top N либо сортировку и выбор Top N.
-        SQL-выборка и сборка ответа в замер не входят.
       operationId: getAdminTopNPriorityTasks
       parameters:
         - $ref: '#/components/parameters/UserIdFilter'
@@ -412,11 +407,11 @@ paths:
             default: BST
       responses:
         '200':
-          description: Задачи в порядке приоритета и время выполнения алгоритма
+          description: Задачи в порядке приоритета
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/TaskListAlgorithmResponse'
+                $ref: '#/components/schemas/TaskList'
         '400':
           $ref: '#/components/responses/ValidationError'
         '401':
@@ -502,8 +497,6 @@ paths:
       description: |
         Все фильтры необязательные. Если задана граница дедлайна, задачи без дедлайна исключаются.
         При переданном `sortBy` применяется сортировка MERGE. Выбор алгоритма в этой ручке не предусмотрен.
-        `executionTimeMs` включает вызов фильтрации и сортировку, если она запрошена.
-        Без фильтров и `sortBy` измеряется быстрый возврат исходного списка.
       operationId: getTasks
       parameters:
         - $ref: '#/components/parameters/StatusFilter'
@@ -519,7 +512,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/TaskListAlgorithmResponse'
+                $ref: '#/components/schemas/TaskList'
         '400':
           $ref: '#/components/responses/ValidationError'
         '401':
@@ -552,9 +545,8 @@ paths:
       description: |
         Учитываются все доступные пользователю задачи, включая выполненные и заблокированные зависимостями.
         Порядок: приоритет по убыванию, дедлайн по возрастанию (без дедлайна — в конце), ID по возрастанию.
-        Если N больше количества задач, возвращаются все доступные задачи. При отсутствии задач поле `result` содержит пустой массив.
+        Если N больше количества задач, возвращаются все доступные задачи. При отсутствии задач возвращается пустой массив.
         Всегда используется BST на основе собственного AVL-дерева; выбор алгоритма недоступен.
-        `executionTimeMs` включает построение дерева и выбор Top N.
       operationId: getTopNPriorityTasks
       parameters:
         - name: n
@@ -572,7 +564,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/TaskListAlgorithmResponse'
+                $ref: '#/components/schemas/TaskList'
         '400':
           $ref: '#/components/responses/ValidationError'
         '401':
@@ -583,7 +575,7 @@ paths:
       description: |
         Возвращает план выполнения доступных пользователю незавершённых задач.
         Без taskIds учитываются все доступные пользователю задачи.
-        С taskIds рекомендации строятся только по указанным задачам; пустой список возвращает пустой result.
+        С taskIds рекомендации строятся только по указанным задачам; пустой список возвращает пустой массив.
         Повторяющиеся ID не создают дубликатов; отсутствующие и недоступные пользователю задачи игнорируются.
         Зависимости располагаются раньше зависящих от них задач; выполненные зависимости уже считаются удовлетворёнными.
         Среди задач, которые можно добавить в план, сначала выбирается задача с большим приоритетом,
@@ -593,8 +585,7 @@ paths:
         Задачи с невыполненными зависимостями вне выбранного набора (в том числе недоступными пользователю)
         и все зависящие от них задачи исключаются. Задачи вне списка автоматически не добавляются.
         Положение в плане не означает возможность немедленно завершить задачу: её зависимости должны быть выполнены.
-        При отсутствии подходящих задач поле `result` содержит пустой массив. Статусы задач не изменяются.
-        `executionTimeMs` включает отбор по taskIds и весь расчёт рекомендаций после загрузки задач.
+        При отсутствии подходящих задач возвращается пустой массив. Статусы задач не изменяются.
       operationId: getRecommendedTasks
       parameters:
         - name: taskIds
@@ -617,7 +608,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/TaskListAlgorithmResponse'
+                $ref: '#/components/schemas/TaskList'
         '400':
           $ref: '#/components/responses/ValidationError'
         '401':
@@ -636,11 +627,9 @@ paths:
         без учёта регистра. Учитываются задачи с любой ролью участия, в том числе для ADMIN.
         Запрос используется как единая подстрока, порядок символов и пробелы значимы.
         Например, запрос «чёт» найдёт задачу «Подготовить отчёт».
-        При отсутствии совпадений поле `result` содержит пустой массив.
+        При отсутствии совпадений возвращается пустой массив.
         Отсутствующий, пустой или состоящий только из пробелов запрос отклоняется с 400.
         Задачи не дублируются, порядок не гарантируется.
-        `executionTimeMs` включает построение префиксной таблицы КМП и поиск по загруженным задачам,
-        но не запросы к БД и не преобразование DTO в HTTP-ответ.
       operationId: searchTasks
       parameters:
         - name: name
@@ -659,7 +648,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/TaskListAlgorithmResponse'
+                $ref: '#/components/schemas/TaskList'
         '400':
           $ref: '#/components/responses/ValidationError'
         '401':
@@ -1504,35 +1493,17 @@ components:
     TaskMemberRole:
       type: string
       enum: [owner, editor, viewer]
-    TaskListAlgorithmResponse:
-      type: object
-      description: Обёртка AlgorithmResponse со списком задач в поле result и временем выполнения алгоритмов
-      additionalProperties: false
-      required:
-        - result
-        - executionTimeMs
-      properties:
-        result:
-          type: array
-          items:
-            $ref: '#/components/schemas/TaskListItem'
-        executionTimeMs:
-          type: number
-          format: double
-          minimum: 0
-          description: |
-            Время выполнения алгоритмов в миллисекундах с дробной частью, измеренное через System.nanoTime().
-            Загрузка данных из БД, преобразование в ответ и сериализация JSON не включаются.
-            Всегда возвращается фактическое время переданной функции, включая случаи с пустым результатом.
-          example: 1.42
-      example:
-        result: []
-        executionTimeMs: 1.42
+    TaskList:
+      type: array
+      description: Список задач
+      items:
+        $ref: '#/components/schemas/TaskListItem'
+      example: []
     TaskListItem:
       description: |
         Компактная задача для списка с владельцем, ролью текущего пользователя и числом участников.
         Эти поля возвращаются во всех списках: обычном, административном, поиске, Top N и рекомендациях.
-        Данные участников загружаются пакетно вне замера executionTimeMs.
+        Данные участников загружаются пакетно.
       allOf:
         - $ref: '#/components/schemas/TaskBase'
         - type: object

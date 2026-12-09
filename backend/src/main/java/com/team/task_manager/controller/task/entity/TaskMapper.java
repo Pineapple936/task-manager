@@ -1,6 +1,5 @@
 package com.team.task_manager.controller.task.entity;
 
-import com.team.task_manager.controller.entity.response.AlgorithmResponse;
 import com.team.task_manager.controller.tag.entity.response.TagResponse;
 import com.team.task_manager.controller.task.entity.request.CreateTaskRequest;
 import com.team.task_manager.controller.task.entity.request.CreateAdminTaskRequest;
@@ -16,7 +15,6 @@ import com.team.task_manager.jooq.generated.enums.TaskStatus;
 import com.team.task_manager.repository.task.entity.TaskDto;
 import com.team.task_manager.repository.task.entity.TaskMemberDto;
 import com.team.task_manager.repository.task.entity.TaskUpdateDto;
-import com.team.task_manager.service.algorithm.AlgorithmResult;
 import com.team.task_manager.service.task.entity.filter.TaskFilterCriteria;
 import java.util.List;
 import java.util.Map;
@@ -59,23 +57,19 @@ public class TaskMapper {
         );
     }
 
-    public AlgorithmResponse<List<TaskListItemResponse>> toListResponse(
-            AlgorithmResult<List<TaskDto>> result,
+    public List<TaskListItemResponse> toListResponse(
+            List<TaskDto> tasks,
             Map<Long, List<TaskMemberDto>> membersByTask,
             Long currentUserId
     ) {
-        return new AlgorithmResponse<>(
-                result.result()
-                        .stream()
-                        .map(
-                                task -> toListItemResponse(
-                                        task, membersByTask.getOrDefault(task.id(), List.of()),
-                                        currentUserId
-                                )
+        return tasks.stream()
+                .map(
+                        task -> toListItemResponse(
+                                task, membersByTask.getOrDefault(task.id(), List.of()),
+                                currentUserId
                         )
-                        .toList(),
-                result.executionTimeMs()
-        );
+                )
+                .toList();
     }
 
     public TaskDto toCreateDto(

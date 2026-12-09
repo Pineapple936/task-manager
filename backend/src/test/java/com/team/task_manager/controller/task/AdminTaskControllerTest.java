@@ -116,12 +116,12 @@ class AdminTaskControllerTest {
         )) {
             mvc.perform(get(url).session(session(owner)))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.result.length()").value(1))
-                    .andExpect(jsonPath("$.result[0].owner.id").value(taskOwner.id()))
-                    .andExpect(jsonPath("$.result[0].owner.username").value(taskOwner.username()))
-                    .andExpect(jsonPath("$.result[0].currentUserRole").value(role.getLiteral()))
-                    .andExpect(jsonPath("$.result[0].memberCount").value(memberCount))
-                    .andExpect(jsonPath("$.result[0].members").doesNotExist());
+                    .andExpect(jsonPath("$.length()").value(1))
+                    .andExpect(jsonPath("$[0].owner.id").value(taskOwner.id()))
+                    .andExpect(jsonPath("$[0].owner.username").value(taskOwner.username()))
+                    .andExpect(jsonPath("$[0].currentUserRole").value(role.getLiteral()))
+                    .andExpect(jsonPath("$[0].memberCount").value(memberCount))
+                    .andExpect(jsonPath("$[0].members").doesNotExist());
         }
         for (String url : List.of("/admin/tasks", "/admin/tasks/top-priority")) {
             mvc.perform(
@@ -132,18 +132,18 @@ class AdminTaskControllerTest {
                             )
             )
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.result[0].owner.id").value(taskOwner.id()))
-                    .andExpect(jsonPath("$.result[0].currentUserRole").value("viewer"))
-                    .andExpect(jsonPath("$.result[0].memberCount").value(memberCount));
+                    .andExpect(jsonPath("$[0].owner.id").value(taskOwner.id()))
+                    .andExpect(jsonPath("$[0].currentUserRole").value("viewer"))
+                    .andExpect(jsonPath("$[0].memberCount").value(memberCount));
         }
 
         members.delete(task.id(), admin.id());
         mvc.perform(get("/admin/tasks").session(adminSession))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result[0].owner.username").value(taskOwner.username()))
-                .andExpect(jsonPath("$.result[0]", org.hamcrest.Matchers.hasKey("currentUserRole")))
-                .andExpect(jsonPath("$.result[0].currentUserRole").value(nullValue()))
-                .andExpect(jsonPath("$.result[0].memberCount").value(memberCount - 1));
+                .andExpect(jsonPath("$[0].owner.username").value(taskOwner.username()))
+                .andExpect(jsonPath("$[0]", org.hamcrest.Matchers.hasKey("currentUserRole")))
+                .andExpect(jsonPath("$[0].currentUserRole").value(nullValue()))
+                .andExpect(jsonPath("$[0].memberCount").value(memberCount - 1));
     }
 
     // Проверяет поиск подстроки только среди своих и доступных совместных задач
@@ -165,9 +165,9 @@ class AdminTaskControllerTest {
                         .session(session(owner))
         )
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result.length()").value(2))
+                .andExpect(jsonPath("$.length()").value(2))
                 .andExpect(
-                        jsonPath("$.result[*].id").value(
+                        jsonPath("$[*].id").value(
                                 hasItems(
                                         own.id()
                                                 .intValue(),
@@ -175,8 +175,7 @@ class AdminTaskControllerTest {
                                                 .intValue()
                                 )
                         )
-                )
-                .andExpect(jsonPath("$.executionTimeMs").isNumber());
+                );
     }
 
     // Проверяет поиск «ест» в названии «тест 1» с учётом доступа пользователя и
@@ -197,10 +196,10 @@ class AdminTaskControllerTest {
                         .session(session(owner))
         )
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result.length()").value(2))
+                .andExpect(jsonPath("$.length()").value(2))
                 .andExpect(
                         jsonPath(
-                                "$.result[*].id", hasItems(
+                                "$[*].id", hasItems(
                                         own.id()
                                                 .intValue(),
                                         shared.id()
@@ -208,16 +207,16 @@ class AdminTaskControllerTest {
                                 )
                         )
                 )
-                .andExpect(jsonPath("$.result[*].name", hasItems("тест 1", "ТЕСТ 2")));
+                .andExpect(jsonPath("$[*].name", hasItems("тест 1", "ТЕСТ 2")));
         mvc.perform(
                 get("/admin/tasks").param("query", query)
                         .session(adminSession)
         )
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result.length()").value(3))
+                .andExpect(jsonPath("$.length()").value(3))
                 .andExpect(
                         jsonPath(
-                                "$.result[*].id", hasItems(
+                                "$[*].id", hasItems(
                                         own.id()
                                                 .intValue(),
                                         shared.id()
@@ -236,10 +235,10 @@ class AdminTaskControllerTest {
                         .session(adminSession)
         )
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result.length()").value(2))
+                .andExpect(jsonPath("$.length()").value(2))
                 .andExpect(
                         jsonPath(
-                                "$.result[*].id", hasItems(
+                                "$[*].id", hasItems(
                                         own.id()
                                                 .intValue(),
                                         shared.id()
@@ -313,14 +312,14 @@ class AdminTaskControllerTest {
                         .session(adminSession)
         )
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result[0].estimatedDurationMinutes").value(90));
+                .andExpect(jsonPath("$[0].estimatedDurationMinutes").value(90));
         mvc.perform(get("/tasks").session(session(owner)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result[0].id").value(id))
-                .andExpect(jsonPath("$.result[0].estimatedDurationMinutes").value(90));
+                .andExpect(jsonPath("$[0].id").value(id))
+                .andExpect(jsonPath("$[0].estimatedDurationMinutes").value(90));
         mvc.perform(get("/tasks").session(adminSession))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result").isEmpty());
+                .andExpect(jsonPath("$").isEmpty());
 
         mvc.perform(
                 put("/admin/tasks/{id}", id).session(adminSession)
@@ -381,7 +380,7 @@ class AdminTaskControllerTest {
         TaskDto task = createTask(owner, "Other user's task", 5, null);
         mvc.perform(get("/tasks").session(adminSession))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result").isEmpty());
+                .andExpect(jsonPath("$").isEmpty());
         mvc.perform(get("/tasks/{id}", task.id()).session(adminSession))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(task.id()))
@@ -515,10 +514,9 @@ class AdminTaskControllerTest {
                         )
         )
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result.length()").value(2))
-                .andExpect(jsonPath("$.result[0].id").value(shared.id()))
-                .andExpect(jsonPath("$.result[1].id").value(ownTask.id()))
-                .andExpect(jsonPath("$.executionTimeMs").isNumber());
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].id").value(shared.id()))
+                .andExpect(jsonPath("$[1].id").value(ownTask.id()));
 
         for (String ids : List.of("0", "-1", "abc")) {
             mvc.perform(
@@ -541,8 +539,7 @@ class AdminTaskControllerTest {
 
         mvc.perform(get("/admin/tasks").session(adminSession))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result.length()").value(3))
-                .andExpect(jsonPath("$.executionTimeMs").isNumber());
+                .andExpect(jsonPath("$.length()").value(3));
         for (String algorithm : List.of("MERGE", "QUICK", "INSERTION")) {
             mvc.perform(
                     get("/admin/tasks").session(adminSession)
@@ -555,10 +552,10 @@ class AdminTaskControllerTest {
                             .param("algorithm", algorithm)
             )
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.result.length()").value(3))
-                    .andExpect(jsonPath("$.result[0].id").value(second.id()))
-                    .andExpect(jsonPath("$.result[1].id").value(shared.id()))
-                    .andExpect(jsonPath("$.result[2].id").value(first.id()));
+                    .andExpect(jsonPath("$.length()").value(3))
+                    .andExpect(jsonPath("$[0].id").value(second.id()))
+                    .andExpect(jsonPath("$[1].id").value(shared.id()))
+                    .andExpect(jsonPath("$[2].id").value(first.id()));
         }
         mvc.perform(
                 get("/admin/tasks").session(adminSession)
@@ -569,9 +566,9 @@ class AdminTaskControllerTest {
                         .param("sortBy", "NAME")
         )
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result.length()").value(2))
-                .andExpect(jsonPath("$.result[0].id").value(second.id()))
-                .andExpect(jsonPath("$.result[1].id").value(shared.id()));
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].id").value(second.id()))
+                .andExpect(jsonPath("$[1].id").value(shared.id()));
         mvc.perform(
                 get("/admin/tasks").session(adminSession)
                         .param("status", "planned")
@@ -580,20 +577,20 @@ class AdminTaskControllerTest {
                         .param("deadlineTo", "2026-12-11T12:00:00Z")
         )
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result.length()").value(1))
-                .andExpect(jsonPath("$.result[0].id").value(second.id()));
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(second.id()));
         mvc.perform(
                 get("/admin/tasks").session(adminSession)
                         .param("status", "started")
         )
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result").isEmpty());
+                .andExpect(jsonPath("$").isEmpty());
         mvc.perform(
                 get("/admin/tasks").session(adminSession)
                         .param("userId", "999999999")
         )
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result").isEmpty());
+                .andExpect(jsonPath("$").isEmpty());
     }
 
     // Проверяет поиск подстроки во всех задачах и среди задач участника с любой
@@ -617,10 +614,10 @@ class AdminTaskControllerTest {
                         .param("query", "отчёт")
         )
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result.length()").value(3))
+                .andExpect(jsonPath("$.length()").value(3))
                 .andExpect(
                         jsonPath(
-                                "$.result[*].id", hasItems(
+                                "$[*].id", hasItems(
                                         own.id()
                                                 .intValue(),
                                         shared.id()
@@ -629,8 +626,7 @@ class AdminTaskControllerTest {
                                                 .intValue()
                                 )
                         )
-                )
-                .andExpect(jsonPath("$.executionTimeMs").isNumber());
+                );
         mvc.perform(
                 get("/admin/tasks").session(adminSession)
                         .param("query", "отчёт")
@@ -640,10 +636,10 @@ class AdminTaskControllerTest {
                         )
         )
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result.length()").value(2))
+                .andExpect(jsonPath("$.length()").value(2))
                 .andExpect(
                         jsonPath(
-                                "$.result[*].id", hasItems(
+                                "$[*].id", hasItems(
                                         own.id()
                                                 .intValue(),
                                         shared.id()
@@ -656,14 +652,14 @@ class AdminTaskControllerTest {
                         .param("query", "не найдено")
         )
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result").isEmpty());
+                .andExpect(jsonPath("$").isEmpty());
         mvc.perform(
                 get("/admin/tasks").session(adminSession)
                         .param("query", "отчёт")
                         .param("userId", "999999999")
         )
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result").isEmpty());
+                .andExpect(jsonPath("$").isEmpty());
     }
 
     // Проверяет совместную работу поиска, фильтров и выбранного алгоритма
@@ -689,9 +685,9 @@ class AdminTaskControllerTest {
                         .param("algorithm", algorithm)
         )
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result.length()").value(2))
-                .andExpect(jsonPath("$.result[0].id").value(second.id()))
-                .andExpect(jsonPath("$.result[1].id").value(first.id()));
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].id").value(second.id()))
+                .andExpect(jsonPath("$[1].id").value(first.id()));
     }
 
     // Проверяет отсутствие поиска при пустом или пробельном необязательном query
@@ -707,8 +703,8 @@ class AdminTaskControllerTest {
                         .param("query", query)
         )
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result.length()").value(1))
-                .andExpect(jsonPath("$.result[0].id").value(task.id()));
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(task.id()));
     }
 
     // Проверяет Top N по всем задачам и по участнику, включая самого администратора
@@ -728,10 +724,9 @@ class AdminTaskControllerTest {
                         .param("algorithm", algorithm)
         )
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result.length()").value(2))
-                .andExpect(jsonPath("$.result[0].id").value(first.id()))
-                .andExpect(jsonPath("$.result[1].id").value(second.id()))
-                .andExpect(jsonPath("$.executionTimeMs").isNumber());
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].id").value(first.id()))
+                .andExpect(jsonPath("$[1].id").value(second.id()));
 
         mvc.perform(
                 get("/admin/tasks/top-priority").session(adminSession)
@@ -742,9 +737,9 @@ class AdminTaskControllerTest {
                         .param("algorithm", algorithm)
         )
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result.length()").value(2))
-                .andExpect(jsonPath("$.result[0].id").value(first.id()))
-                .andExpect(jsonPath("$.result[1].id").value(ownTask.id()));
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].id").value(first.id()))
+                .andExpect(jsonPath("$[1].id").value(ownTask.id()));
 
         mvc.perform(
                 get("/admin/tasks/top-priority").session(adminSession)
@@ -755,8 +750,8 @@ class AdminTaskControllerTest {
                         .param("algorithm", algorithm)
         )
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result.length()").value(1))
-                .andExpect(jsonPath("$.result[0].id").value(second.id()));
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(second.id()));
     }
 
     // Проверяет выбор сортировки администратором для своих задач
@@ -781,9 +776,9 @@ class AdminTaskControllerTest {
                         .param("algorithm", algorithm)
         )
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result.length()").value(2))
-                .andExpect(jsonPath("$.result[0].id").value(shared.id()))
-                .andExpect(jsonPath("$.result[1].id").value(ownTask.id()));
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].id").value(shared.id()))
+                .andExpect(jsonPath("$[1].id").value(ownTask.id()));
     }
 
     // Проверяет пустой Top N без задач и при отсутствии выбранного пользователя
@@ -791,8 +786,7 @@ class AdminTaskControllerTest {
     void returnsEmptyTopN() throws Exception {
         mvc.perform(get("/admin/tasks/top-priority").session(adminSession))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result").isEmpty())
-                .andExpect(jsonPath("$.executionTimeMs").isNumber());
+                .andExpect(jsonPath("$").isEmpty());
 
         createTask(owner, "Task", 5, null);
         mvc.perform(
@@ -800,7 +794,7 @@ class AdminTaskControllerTest {
                         .param("userId", "999999999")
         )
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result").isEmpty());
+                .andExpect(jsonPath("$").isEmpty());
     }
 
     // Проверяет валидацию размера Top N, участника и алгоритма
@@ -819,8 +813,7 @@ class AdminTaskControllerTest {
     void returnsEmptyTaskList() throws Exception {
         mvc.perform(get("/admin/tasks").session(adminSession))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result").isEmpty())
-                .andExpect(jsonPath("$.executionTimeMs").isNumber());
+                .andExpect(jsonPath("$").isEmpty());
     }
 
     // Проверяет запрет завершения до выполнения зависимости даже для администратора
@@ -1004,9 +997,9 @@ class AdminTaskControllerTest {
                 .andExpect(jsonPath("$.tags[0].ownerUsername").doesNotExist());
         mvc.perform(get("/tasks").session(session(owner)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result[0].tags[0].id").value(tagId))
-                .andExpect(jsonPath("$.result[0].tags[0].ownerUserId").value(actor.id()))
-                .andExpect(jsonPath("$.result[0].tags[0].ownerUsername").doesNotExist());
+                .andExpect(jsonPath("$[0].tags[0].id").value(tagId))
+                .andExpect(jsonPath("$[0].tags[0].ownerUserId").value(actor.id()))
+                .andExpect(jsonPath("$[0].tags[0].ownerUsername").doesNotExist());
 
         mvc.perform(
                 get("/tags").param("scope", "VISIBLE")
@@ -1289,8 +1282,8 @@ class AdminTaskControllerTest {
                         .session(session(owner))
         )
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result.length()").value(1))
-                .andExpect(jsonPath("$.result[0].id").value(shared.id()));
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(shared.id()));
 
         mvc.perform(
                 get("/tasks").param("tagIds", ownTagId + "," + tagId)
@@ -1299,9 +1292,9 @@ class AdminTaskControllerTest {
                         .session(session(owner))
         )
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result.length()").value(2))
-                .andExpect(jsonPath("$.result[0].id").value(shared.id()))
-                .andExpect(jsonPath("$.result[1].id").value(own.id()));
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].id").value(shared.id()))
+                .andExpect(jsonPath("$[1].id").value(own.id()));
         mvc.perform(
                 get("/tasks").param("tagIds", ownTagId.toString(), tagId.toString())
                         .param("priority", "3")
@@ -1309,14 +1302,14 @@ class AdminTaskControllerTest {
                         .session(session(owner))
         )
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result.length()").value(1))
-                .andExpect(jsonPath("$.result[0].id").value(own.id()));
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(own.id()));
         mvc.perform(
                 get("/tasks").param("tagIds", "999999999")
                         .session(session(owner))
         )
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result").isEmpty());
+                .andExpect(jsonPath("$").isEmpty());
 
         members.delete(shared.id(), owner.id());
         mvc.perform(
@@ -1324,7 +1317,7 @@ class AdminTaskControllerTest {
                         .session(session(owner))
         )
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result").isEmpty());
+                .andExpect(jsonPath("$").isEmpty());
     }
 
     // Проверяет фильтрацию всех задач админом, выбор участника и сортировку
@@ -1348,9 +1341,9 @@ class AdminTaskControllerTest {
                         .session(adminSession)
         )
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result.length()").value(2))
-                .andExpect(jsonPath("$.result[0].id").value(second.id()))
-                .andExpect(jsonPath("$.result[1].id").value(first.id()));
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].id").value(second.id()))
+                .andExpect(jsonPath("$[1].id").value(first.id()));
         mvc.perform(
                 get("/admin/tasks").param("tagIds", tagId.toString())
                         .param(
@@ -1360,14 +1353,14 @@ class AdminTaskControllerTest {
                         .session(adminSession)
         )
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result.length()").value(1))
-                .andExpect(jsonPath("$.result[0].id").value(first.id()));
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(first.id()));
         mvc.perform(
                 get("/tasks").param("tagIds", tagId.toString())
                         .session(adminSession)
         )
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result").isEmpty());
+                .andExpect(jsonPath("$").isEmpty());
     }
 
     // Проверяет отказ при некорректных ID тегов в обычной и административной выдаче

@@ -26,7 +26,6 @@ import com.team.task_manager.jooq.generated.enums.TaskStatus;
 import com.team.task_manager.repository.task.entity.TaskDto;
 import com.team.task_manager.repository.task.entity.TaskMemberDto;
 import com.team.task_manager.repository.task.entity.TaskUpdateDto;
-import com.team.task_manager.service.algorithm.AlgorithmResult;
 import com.team.task_manager.service.security.entity.AuthenticatedUser;
 import com.team.task_manager.repository.user.entity.UserRole;
 import com.team.task_manager.service.task.TaskMemberService;
@@ -121,16 +120,12 @@ class TaskControllerTest {
     void alwaysUsesBstForTopN(
             String url
     ) throws Exception {
-        when(taskService.getTopNPriorityTasks(USER_ID, 3, TopNAlgorithm.BST)).thenReturn(
-                new AlgorithmResult<>(
-                        java.util.List.of(),
-                        0
-                )
-        );
+        when(taskService.getTopNPriorityTasks(USER_ID, 3, TopNAlgorithm.BST))
+                .thenReturn(java.util.List.of());
 
         mockMvc.perform(get(url))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result").isEmpty());
+                .andExpect(jsonPath("$").isEmpty());
 
         verify(taskService).getTopNPriorityTasks(USER_ID, 3, TopNAlgorithm.BST);
     }
@@ -185,12 +180,8 @@ class TaskControllerTest {
                 null,
                 null
         );
-        when(taskService.findAll(USER_ID, emptyFilter, null, SortDirection.ASC)).thenReturn(
-                new AlgorithmResult<>(
-                        java.util.List.of(),
-                        0
-                )
-        );
+        when(taskService.findAll(USER_ID, emptyFilter, null, SortDirection.ASC))
+                .thenReturn(java.util.List.of());
 
         mockMvc.perform(get(url))
                 .andExpect(status().isOk());
@@ -214,12 +205,7 @@ class TaskControllerTest {
                                 Set.of(1L, 2L)
                         ), TaskSortField.DEADLINE, SortDirection.DESC
                 )
-        ).thenReturn(
-                new AlgorithmResult<>(
-                        java.util.List.of(),
-                        0
-                )
-        );
+        ).thenReturn(java.util.List.of());
 
         mockMvc.perform(
                 get("/tasks").queryParam("status", "planned")
@@ -597,8 +583,7 @@ class TaskControllerTest {
         verify(taskService).delete(20L, USER_ID);
     }
 
-    // Проверяет список задач и время во всех четырёх ответах без описания и
-    // участников
+    // Проверяет массив задач во всех четырёх ответах без описания и участников
     @Test
     void returnsTaskListWithoutLongDescription() throws Exception {
         TaskDto task = new TaskDto(
@@ -615,21 +600,11 @@ class TaskControllerTest {
                 java.util.List.of(),
                 java.util.List.of()
         );
-        when(taskService.findAll(eq(USER_ID), any(), any(), any())).thenReturn(
-                new AlgorithmResult<>(
-                        java.util.List.of(task),
-                        1.42
-                )
-        );
-
-        var timedTasks = new AlgorithmResult<>(
-                java.util.List.of(task),
-                1.42
-        );
-        when(taskService.searchTasks(USER_ID, "Task")).thenReturn(timedTasks);
-        when(taskService.getTopNPriorityTasks(USER_ID, 5, TopNAlgorithm.BST))
-                .thenReturn(timedTasks);
-        when(taskService.getRecommendedOrder(USER_ID, null)).thenReturn(timedTasks);
+        var tasks = java.util.List.of(task);
+        when(taskService.findAll(eq(USER_ID), any(), any(), any())).thenReturn(tasks);
+        when(taskService.searchTasks(USER_ID, "Task")).thenReturn(tasks);
+        when(taskService.getTopNPriorityTasks(USER_ID, 5, TopNAlgorithm.BST)).thenReturn(tasks);
+        when(taskService.getRecommendedOrder(USER_ID, null)).thenReturn(tasks);
         when(taskMemberService.findAllByTaskIds(java.util.List.of(20L), USER_ID)).thenReturn(
                 java.util.Map.of(
                         20L, java.util.List.of(
@@ -647,17 +622,17 @@ class TaskControllerTest {
                 "/tasks/recommended"}) {
             mockMvc.perform(get(url))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.result[0].id").value(20))
-                    .andExpect(jsonPath("$.result[0].name").value("Task"))
-                    .andExpect(jsonPath("$.result[0].estimatedDurationMinutes").value(90))
-                    .andExpect(jsonPath("$.result[0].description").doesNotExist())
-                    .andExpect(jsonPath("$.result[0].members").doesNotExist())
-                    .andExpect(jsonPath("$.result[0].owner.id").value(USER_ID))
-                    .andExpect(jsonPath("$.result[0].owner.username").value("egor"))
-                    .andExpect(jsonPath("$.result[0].owner.passwordHash").doesNotExist())
-                    .andExpect(jsonPath("$.result[0].currentUserRole").value("owner"))
-                    .andExpect(jsonPath("$.result[0].memberCount").value(1))
-                    .andExpect(jsonPath("$.executionTimeMs").value(1.42));
+                    .andExpect(jsonPath("$").isArray())
+                    .andExpect(jsonPath("$[0].id").value(20))
+                    .andExpect(jsonPath("$[0].name").value("Task"))
+                    .andExpect(jsonPath("$[0].estimatedDurationMinutes").value(90))
+                    .andExpect(jsonPath("$[0].description").doesNotExist())
+                    .andExpect(jsonPath("$[0].members").doesNotExist())
+                    .andExpect(jsonPath("$[0].owner.id").value(USER_ID))
+                    .andExpect(jsonPath("$[0].owner.username").value("egor"))
+                    .andExpect(jsonPath("$[0].owner.passwordHash").doesNotExist())
+                    .andExpect(jsonPath("$[0].currentUserRole").value("owner"))
+                    .andExpect(jsonPath("$[0].memberCount").value(1));
         }
         verify(taskMemberService, times(4)).findAllByTaskIds(java.util.List.of(20L), USER_ID);
     }
@@ -668,16 +643,12 @@ class TaskControllerTest {
     void passesSelectedTasksToRecommendations(
             String query
     ) throws Exception {
-        when(taskService.getRecommendedOrder(USER_ID, java.util.List.of(20L, 21L))).thenReturn(
-                new AlgorithmResult<>(
-                        java.util.List.of(),
-                        0
-                )
-        );
+        when(taskService.getRecommendedOrder(USER_ID, java.util.List.of(20L, 21L)))
+                .thenReturn(java.util.List.of());
 
         mockMvc.perform(get("/tasks/recommended?" + query))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result").isEmpty());
+                .andExpect(jsonPath("$").isEmpty());
 
         verify(taskService).getRecommendedOrder(USER_ID, java.util.List.of(20L, 21L));
     }
@@ -685,16 +656,12 @@ class TaskControllerTest {
     // Проверяет, что пустой список ID не заменяется отсутствующим параметром
     @Test
     void passesEmptySelectionToRecommendations() throws Exception {
-        when(taskService.getRecommendedOrder(USER_ID, java.util.List.of())).thenReturn(
-                new AlgorithmResult<>(
-                        java.util.List.of(),
-                        0
-                )
-        );
+        when(taskService.getRecommendedOrder(USER_ID, java.util.List.of()))
+                .thenReturn(java.util.List.of());
 
         mockMvc.perform(get("/tasks/recommended?taskIds="))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result").isEmpty());
+                .andExpect(jsonPath("$").isEmpty());
 
         verify(taskService).getRecommendedOrder(USER_ID, java.util.List.of());
     }

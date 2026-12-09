@@ -15,8 +15,6 @@ import com.team.task_manager.repository.task.entity.TaskDto;
 import com.team.task_manager.repository.task.entity.TaskUpdateDto;
 import com.team.task_manager.repository.user.entity.UserDto;
 import com.team.task_manager.repository.user.entity.UserRole;
-import com.team.task_manager.service.algorithm.AlgorithmResult;
-import com.team.task_manager.service.algorithm.AlgorithmTimer;
 import com.team.task_manager.service.algorithm.graph.AdjacencyMatrixGraph;
 import com.team.task_manager.service.algorithm.tree.BinarySearchTree;
 import com.team.task_manager.service.algorithm.search.KMPMatcher;
@@ -63,7 +61,7 @@ public class TaskService {
     }
 
     @Transactional(readOnly = true)
-    public AlgorithmResult<List<TaskDto>> findAll(
+    public List<TaskDto> findAll(
             Long currentUserId,
             TaskFilterCriteria filterCriteria,
             TaskSortField sortField,
@@ -77,7 +75,7 @@ public class TaskService {
     }
 
     @Transactional(readOnly = true)
-    public AlgorithmResult<List<TaskDto>> findAll(
+    public List<TaskDto> findAll(
             Long currentUserId,
             Long userId,
             TaskFilterCriteria filterCriteria,
@@ -103,20 +101,18 @@ public class TaskService {
                 : taskRepository.findAllByUserId(participantUserId);
     }
 
-    private AlgorithmResult<List<TaskDto>> filterAndSort(
+    private List<TaskDto> filterAndSort(
             List<TaskDto> tasks,
             TaskFilterCriteria filterCriteria,
             TaskSortField sortField,
             SortDirection sortDirection,
             SortAlgorithm algorithm
     ) {
-        return AlgorithmTimer.measure(() -> {
-            List<TaskDto> filteredTasks = taskFilter.filter(tasks, filterCriteria);
-            if (sortField == null) {
-                return filteredTasks;
-            }
-            return taskSorter.sort(filteredTasks, algorithm, sortField, sortDirection);
-        });
+        List<TaskDto> filteredTasks = taskFilter.filter(tasks, filterCriteria);
+        if (sortField == null) {
+            return filteredTasks;
+        }
+        return taskSorter.sort(filteredTasks, algorithm, sortField, sortDirection);
     }
 
     @Transactional(readOnly = true)
@@ -328,17 +324,17 @@ public class TaskService {
     }
 
     @Transactional(readOnly = true)
-    public AlgorithmResult<List<TaskDto>> getTopNPriorityTasks(
+    public List<TaskDto> getTopNPriorityTasks(
             Long userId,
             int n,
             TopNAlgorithm algorithmType
     ) {
         List<TaskDto> tasks = taskRepository.findAllByUserId(userId);
-        return AlgorithmTimer.measure(() -> selectTopNPriorityTasks(tasks, n, algorithmType));
+        return selectTopNPriorityTasks(tasks, n, algorithmType);
     }
 
     @Transactional(readOnly = true)
-    public AlgorithmResult<List<TaskDto>> getTopNPriorityTasks(
+    public List<TaskDto> getTopNPriorityTasks(
             Long currentUserId,
             Long userId,
             int n,
@@ -347,7 +343,7 @@ public class TaskService {
         UserDto user = userService.findById(currentUserId);
         List<TaskDto> tasks = findAvailableTasks(user, userId);
         TopNAlgorithm algorithm = user.role() == UserRole.ADMIN ? algorithmType : TopNAlgorithm.BST;
-        return AlgorithmTimer.measure(() -> selectTopNPriorityTasks(tasks, n, algorithm));
+        return selectTopNPriorityTasks(tasks, n, algorithm);
     }
 
     private List<TaskDto> selectTopNPriorityTasks(
@@ -387,21 +383,19 @@ public class TaskService {
     }
 
     @Transactional(readOnly = true)
-    public AlgorithmResult<List<TaskDto>> getRecommendedOrder(
+    public List<TaskDto> getRecommendedOrder(
             Long userId,
             List<Long> taskIds
     ) {
         List<TaskDto> allTasks = taskRepository.findAllByUserId(userId);
-        return AlgorithmTimer.measure(() -> {
-            if (taskIds == null) {
-                return buildRecommendedOrder(allTasks);
-            }
-            Set<Long> selectedIds = new HashSet<>(taskIds);
-            List<TaskDto> selectedTasks = allTasks.stream()
-                    .filter(task -> selectedIds.contains(task.id()))
-                    .toList();
-            return buildRecommendedOrder(selectedTasks);
-        });
+        if (taskIds == null) {
+            return buildRecommendedOrder(allTasks);
+        }
+        Set<Long> selectedIds = new HashSet<>(taskIds);
+        List<TaskDto> selectedTasks = allTasks.stream()
+                .filter(task -> selectedIds.contains(task.id()))
+                .toList();
+        return buildRecommendedOrder(selectedTasks);
     }
 
     private List<TaskDto> buildRecommendedOrder(
@@ -517,17 +511,15 @@ public class TaskService {
     }
 
     @Transactional(readOnly = true)
-    public AlgorithmResult<List<TaskDto>> searchTasks(
+    public List<TaskDto> searchTasks(
             Long userId,
             String query
     ) {
         List<TaskDto> tasks = taskRepository.findAllByUserId(userId);
 
-        return AlgorithmTimer.measure(() -> {
-            KMPMatcher matcher = new KMPMatcher(query);
-            return tasks.stream()
-                    .filter(task -> matcher.contains(task.name()))
-                    .toList();
-        });
+        KMPMatcher matcher = new KMPMatcher(query);
+        return tasks.stream()
+                .filter(task -> matcher.contains(task.name()))
+                .toList();
     }
 }

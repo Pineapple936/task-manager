@@ -1,6 +1,5 @@
 package com.team.task_manager.controller.task;
 
-import com.team.task_manager.controller.entity.response.AlgorithmResponse;
 import com.team.task_manager.controller.task.entity.TaskMapper;
 import com.team.task_manager.controller.task.entity.request.CreateAdminTaskRequest;
 import com.team.task_manager.controller.task.entity.request.TaskListRequest;
@@ -60,7 +59,7 @@ public class AdminTaskController {
     }
 
     @GetMapping
-    public AlgorithmResponse<List<TaskListItemResponse>> findAll(
+    public List<TaskListItemResponse> findAll(
             @RequestParam(required = false)
             @Min(
                     value = 1,
@@ -85,22 +84,21 @@ public class AdminTaskController {
             @AuthenticationPrincipal
             AuthenticatedUser user
     ) {
-        var result = taskService.findAll(
+        var tasks = taskService.findAll(
                 user.id(), userId, taskMapper.toFilterCriteria(request, query), request.sortBy(),
                 request.direction(), algorithm
         );
         var members = taskMemberService.findAllByTaskIds(
-                result.result()
-                        .stream()
+                tasks.stream()
                         .map(TaskDto::id)
                         .toList(),
                 user.id()
         );
-        return taskMapper.toListResponse(result, members, user.id());
+        return taskMapper.toListResponse(tasks, members, user.id());
     }
 
     @GetMapping("/top-priority")
-    public AlgorithmResponse<List<TaskListItemResponse>> getTopNPriorityTasks(
+    public List<TaskListItemResponse> getTopNPriorityTasks(
             @RequestParam(required = false)
             @Min(
                     value = 1,
@@ -118,15 +116,14 @@ public class AdminTaskController {
             @AuthenticationPrincipal
             AuthenticatedUser user
     ) {
-        var result = taskService.getTopNPriorityTasks(user.id(), userId, n, algorithm);
+        var tasks = taskService.getTopNPriorityTasks(user.id(), userId, n, algorithm);
         var members = taskMemberService.findAllByTaskIds(
-                result.result()
-                        .stream()
+                tasks.stream()
                         .map(TaskDto::id)
                         .toList(),
                 user.id()
         );
-        return taskMapper.toListResponse(result, members, user.id());
+        return taskMapper.toListResponse(tasks, members, user.id());
     }
 
     @GetMapping("/{taskId}")
