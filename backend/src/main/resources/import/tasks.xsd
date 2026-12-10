@@ -27,6 +27,20 @@
             <xs:minInclusive value="1"/>
         </xs:restriction>
     </xs:simpleType>
+    <xs:simpleType name="taskImportKey">
+        <xs:restriction base="xs:string">
+            <xs:minLength value="1"/>
+            <xs:pattern value="[A-Za-z0-9._-]+"/>
+        </xs:restriction>
+    </xs:simpleType>
+    <xs:element name="taskKey" type="taskImportKey" nillable="true"/>
+    <xs:element name="dependencyKeys">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element name="key" type="taskImportKey" minOccurs="0" maxOccurs="unbounded"/>
+            </xs:sequence>
+        </xs:complexType>
+    </xs:element>
     <xs:element name="ownerUserId" type="taskOwnerId"/>
     <xs:element name="name" type="taskName"/>
     <xs:element name="description" type="taskDescription" nillable="true"/>
@@ -40,6 +54,8 @@
             <xs:element ref="priority"/>
             <xs:element ref="deadline"/>
             <xs:element ref="estimatedDurationMinutes"/>
+            <xs:element ref="taskKey" minOccurs="0"/>
+            <xs:element ref="dependencyKeys" minOccurs="0"/>
         </xs:sequence>
     </xs:group>
     <xs:element name="task">

@@ -147,23 +147,64 @@ class TaskServiceTest {
     }
 
     // Проверяет выдачу задач без выбранного поля сортировки
-    @Test
-    void returnsTasksWithoutSortingWhenSortFieldIsMissing() {
-        when(repository.findAllByUserId(10L)).thenReturn(List.of(task));
-
-        var result = service.findAll(
-                ACCESS.id(), 999L, new TaskFilterCriteria(
-                        null,
-                        null,
-                        null,
+    @ParameterizedTest
+    @EnumSource(UserRole.class)
+    void returnsTasksWithoutSortingWhenSortFieldIsMissing(
+            UserRole role
+    ) {
+        when(userService.findById(ACCESS.id())).thenReturn(
+                new UserDto(
+                        ACCESS.id(),
+                        ACCESS.username(),
+                        role,
                         null
-                ), null, SortDirection.ASC, SortAlgorithm.MERGE
+                )
+        );
+        List<Long> userIds = List.of(999L, 998L);
+        if (role == UserRole.ADMIN) {
+            when(repository.findAllByUserIds(userIds)).thenReturn(List.of(task));
+        } else {
+            when(repository.findAllByUserId(10L)).thenReturn(List.of(task));
+        }
+
+        TaskFilterCriteria criteria = new TaskFilterCriteria(
+                null,
+                null,
+                null,
+                null
+        );
+        var result = service.findAll(
+                ACCESS.id(), userIds, criteria, null, SortDirection.ASC, SortAlgorithm.MERGE
         );
 
         assertEquals(List.of(task), result.result());
         assertNull(result.executionTimeMs());
-        verify(repository).findAllByUserId(10L);
-        verify(repository, never()).findAll();
+        if (role == UserRole.ADMIN) {
+            verify(repository).findAllByUserIds(userIds);
+            verify(repository, never()).findAllByUserId(any());
+            when(repository.findAll()).thenReturn(List.of(task));
+            assertEquals(
+                    List.of(task),
+                    service.findAll(
+                            ACCESS.id(), null, criteria, null, SortDirection.ASC,
+                            SortAlgorithm.MERGE
+                    )
+                            .result()
+            );
+            assertEquals(
+                    List.of(task),
+                    service.findAll(
+                            ACCESS.id(), List.of(), criteria, null, SortDirection.ASC,
+                            SortAlgorithm.MERGE
+                    )
+                            .result()
+            );
+            verify(repository, times(2)).findAll();
+        } else {
+            verify(repository).findAllByUserId(10L);
+            verify(repository, never()).findAllByUserIds(anyList());
+            verify(repository, never()).findAll();
+        }
         verifyNoInteractions(settingsService);
     }
 

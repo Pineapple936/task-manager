@@ -69,7 +69,7 @@ public class AuthController {
         return new UserResponse(
                 principal.id(),
                 principal.username(),
-                principal.role()
+                authMapper.toApiRole(principal.role())
         );
     }
 
@@ -93,7 +93,7 @@ public class AuthController {
         return new UserResponse(
                 user.id(),
                 user.username(),
-                user.role()
+                authMapper.toApiRole(user.role())
         );
     }
 }

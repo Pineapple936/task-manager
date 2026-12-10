@@ -37,11 +37,22 @@ public class JooqTaskRepository implements TaskRepository {
     public List<TaskDto> findAllByUserId(
             Long userId
     ) {
-        List<TaskDto> tasks = dsl.select(TASKS.fields())
-                .from(TASKS)
-                .join(TASK_MEMBERS)
-                .on(TASK_MEMBERS.TASK_ID.eq(TASKS.ID))
-                .where(TASK_MEMBERS.USER_ID.eq(userId))
+        return findAllByUserIds(userId == null ? List.of() : List.of(userId));
+    }
+
+    @Override
+    public List<TaskDto> findAllByUserIds(
+            List<Long> userIds
+    ) {
+        List<TaskDto> tasks = dsl.selectFrom(TASKS)
+                .where(
+                        TASKS.ID.in(
+                                dsl.select(TASK_MEMBERS.TASK_ID)
+                                        .from(TASK_MEMBERS)
+                                        .where(TASK_MEMBERS.USER_ID.in(userIds))
+                        )
+                )
+                .orderBy(TASKS.ID)
                 .fetch(JooqTaskRepository::toDto);
 
         return withRelations(tasks);

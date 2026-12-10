@@ -1,10 +1,10 @@
 package com.team.task_manager.controller.auth.entity.response;
 
-import com.team.task_manager.repository.user.entity.UserRole;
+import com.team.task_manager.controller.user.entity.UserApiRole;
 
 public record UserResponse(
         Long id,
         String username,
-        UserRole role
+        UserApiRole role
 ) {
 }

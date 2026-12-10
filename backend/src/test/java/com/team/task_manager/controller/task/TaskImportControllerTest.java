@@ -11,6 +11,7 @@ import com.team.task_manager.controller.error.GlobalExceptionHandler;
 import com.team.task_manager.controller.task.entity.TaskMapper;
 import com.team.task_manager.jooq.generated.enums.TaskStatus;
 import com.team.task_manager.repository.user.entity.UserRole;
+import com.team.task_manager.repository.task.TaskRepository;
 import com.team.task_manager.service.security.entity.AuthenticatedUser;
 import com.team.task_manager.service.task.TaskMemberService;
 import com.team.task_manager.service.task.TaskService;
@@ -48,7 +49,8 @@ class TaskImportControllerTest {
                 ),
                 new TaskImportValidator(),
                 taskService,
-                mock(UserService.class)
+                mock(UserService.class),
+                mock(TaskRepository.class)
         );
         mvc = createMvc(importService);
         SecurityContextHolder.getContext()
@@ -204,7 +206,8 @@ class TaskImportControllerTest {
                 List.of(),
                 new TaskImportValidator(),
                 taskService,
-                mock(UserService.class)
+                mock(UserService.class),
+                mock(TaskRepository.class)
         );
         var misconfiguredMvc = createMvc(importService);
 

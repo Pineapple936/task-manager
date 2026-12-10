@@ -12,6 +12,10 @@ public interface TaskRepository {
             Long userId
     );
 
+    List<TaskDto> findAllByUserIds(
+            List<Long> userIds
+    );
+
     Optional<TaskDto> findById(
             Long taskId
     );

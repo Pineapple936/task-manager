@@ -85,7 +85,7 @@ class TaskRepositoryTest {
         );
     }
 
-    // Проверяет выборку только задач, в которых пользователь участвует
+    // Проверяет выборку по участникам без дублей совместных задач
     @Test
     void returnsOnlyUserTasksWithoutDuplicates() {
         Long otherUserId = userRepository.create("other-" + UUID.randomUUID())
@@ -107,6 +107,17 @@ class TaskRepositoryTest {
                 List.of(shared.id()), tasks.stream()
                         .map(TaskDto::id)
                         .toList()
+        );
+        assertEquals(
+                List.of(shared.id(), other.id()),
+                repository.findAllByUserIds(List.of(userId, otherUserId, userId))
+                        .stream()
+                        .map(TaskDto::id)
+                        .toList()
+        );
+        assertTrue(
+                repository.findAllByUserIds(List.of())
+                        .isEmpty()
         );
     }
 
