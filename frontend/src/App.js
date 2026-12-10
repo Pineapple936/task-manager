@@ -639,33 +639,42 @@ function TaskDetails({ task, onClose, onStatusChange, statusBusy, readOnly }) {
   </section>;
 }
 
-// Описание отсутствует в кратком списке: запрашиваем его только при раскрытии.
-function TaskDescription({ taskId, children, revision = 0, renderHeader }) {
+// Краткий ответ API не содержит описания. Подгружаем его при приближении
+// карточки к видимой области, независимо от нажатия на многоточие.
+function TaskDescription({ taskId, revision = 0, base = '/tasks' }) {
+  const element = useRef(null);
+  const [visible, setVisible] = useState(false);
   const [open, setOpen] = useState(false);
   const [result, setResult] = useState(null);
-  const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
+  const requestKey = `${base}/${taskId}:${revision}:${attempt}`;
+  const current = result?.key === requestKey ? result : null;
   useEffect(() => {
-    if (!open) return;
-    setResult(null); setError('');
-    let active = true;
+    if (typeof IntersectionObserver === 'undefined') { setVisible(true); return; }
+    const observer = new IntersectionObserver(entries => {
+      setVisible(entries.some(entry => entry.isIntersecting));
+    }, { rootMargin: '100px 0px' });
+    observer.observe(element.current);
+    return () => observer.disconnect();
+  }, []);
+  useEffect(() => {
+    if (!visible || current) return;
     const controller = new AbortController();
-    api('/tasks/' + taskId, 'GET', undefined, controller.signal).then(data => { if (active) setResult(data); })
-      .catch(err => { if (active) setError(err.message); });
-    return () => { active = false; controller.abort(); };
-  }, [open, taskId, attempt, revision]);
-  function toggle() {
-    setResult(null); setError(''); setOpen(value => !value);
-  }
-  return <div className={renderHeader ? "ranking-reading" : "task-reading stack"}>
-    {renderHeader ? renderHeader(<button type="button" className="secondary ranking-description-toggle" aria-expanded={open} aria-label={open ? 'Свернуть описание' : 'Читать описание'} title={open ? 'Свернуть описание' : 'Читать описание'} onClick={toggle}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={open ? 'M6 15l6-6 6 6' : 'M6 9l6 6 6-6'}/></svg></button>) : <div className="row task-actions">
-      <button type="button" className="secondary read-action text-action" aria-expanded={open} onClick={toggle}>{open ? 'Свернуть описание' : 'Читать описание'} <span aria-hidden="true">{open?'▴':'▾'}</span></button>
-      {children}
-    </div>}
-    {open && <section className="task-description" aria-label="Описание задачи">
-      <h3>Описание</h3>
-      {error ? <><p role="alert">{error}</p><button type="button" className="secondary" onClick={() => {setError('');setAttempt(n => n+1);}}>Повторить</button></> : result ? <p className="note">{result.description?.trim() ? result.description : 'У задачи пока нет описания.'}</p> : <p role="status">Загружаю описание…</p>}
-    </section>}
+    api(base + '/' + taskId, 'GET', undefined, controller.signal)
+      .then(data => { if (!controller.signal.aborted) setResult({key: requestKey, text: data.description || ''}); })
+      .catch(err => { if (!controller.signal.aborted) setResult({key: requestKey, error: err.message}); });
+    return () => controller.abort();
+  }, [visible, base, taskId, requestKey, current]);
+  const text = current?.text?.trim() || '';
+  const compact = text.replace(/\s+/gu, ' ');
+  const chars = Array.from(compact);
+  const long = chars.length > 140 || text !== compact;
+  let preview = chars.slice(0, 140).join('');
+  if (chars.length > 140 && preview.lastIndexOf(' ') > 105) preview = preview.slice(0, preview.lastIndexOf(' '));
+  return <div ref={element} className="task-description-inline">
+    {!current ? <span className="description-loading" aria-hidden="true"> </span> : current.error ? <p className="description-error" role="status">Не удалось загрузить описание. <button type="button" className="secondary description-more" onClick={() => setAttempt(n => n + 1)}>Повторить</button></p> : text && <p className={'description-text' + (open ? ' is-expanded' : '')}>
+      {open ? text : preview}{long && <button type="button" className="secondary description-more" aria-expanded={open} aria-label={open ? 'Свернуть описание' : 'Показать полное описание'} title={open ? 'Свернуть описание' : 'Показать полное описание'} onClick={() => setOpen(value => !value)}>{open ? ' ↑' : '…'}</button>}
+    </p>}
   </div>;
 }
 
@@ -695,8 +704,8 @@ function TaskLinkDisclosure({ task, allTasks = [], children }) {
   </div>;
 }
 
-function RankingTaskHeading({ task, toggle }) {
-  return <div className="task-title-deadline ranking-title-deadline"><div className="ranking-name-toggle"><h2 className="task-name">{task.name}</h2>{toggle}</div><small className="task-deadline">{task.deadline ? 'Срок: ' + new Date(task.deadline).toLocaleString('ru-RU', {year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}) : 'Без срока'}</small></div>;
+function RankingTaskHeading({ task }) {
+  return <div className="task-title-deadline ranking-title-deadline"><div className="ranking-name-toggle"><h2 className="task-name">{task.name}</h2></div><small className="task-deadline">{task.deadline ? 'Срок: ' + new Date(task.deadline).toLocaleString('ru-RU', {year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}) : 'Без срока'}</small></div>;
 }
 
 function TaskRanking({ tasks, allTasks, showLinks = true, showOwner=false, dataRevision }) {
@@ -705,11 +714,9 @@ function TaskRanking({ tasks, allTasks, showLinks = true, showOwner=false, dataR
     {tasks.map((task, index) => <li key={task.id}>
       <span className="ranking-position" aria-hidden="true">{index + 1}</span>
       <div className="ranking-task">
-        <TaskDescription taskId={task.id} revision={dataRevision} renderHeader={toggle => {
-          const heading = <RankingTaskHeading task={task} toggle={toggle}/>;
-          return <>{showLinks ? <TaskLinkDisclosure task={task} allTasks={allTasks}>{heading}</TaskLinkDisclosure> : heading}
-            <div className="row"><span className="task-role">Приоритет {task.priority}</span><DurationLabel task={task}/>{showOwner&&<small>Владелец: {task.owner?.username||'—'}</small>}</div></>;
-        }}/>
+        {showLinks ? <TaskLinkDisclosure task={task} allTasks={allTasks}><RankingTaskHeading task={task}/></TaskLinkDisclosure> : <RankingTaskHeading task={task}/>}
+        <div className="row"><span className="task-role">Приоритет {task.priority}</span><DurationLabel task={task}/>{showOwner&&<small>Владелец: {task.owner?.username||'—'}</small>}</div>
+        <TaskDescription taskId={task.id} revision={dataRevision}/>
       </div>
     </li>)}
   </ol>;
@@ -822,69 +829,10 @@ function Insights({ tab, adminUserId, allTasks, listReady, listError, dataRevisi
         {tab === 'plan' && <div className="row heading"><h2>{selection === null ? 'Порядок всех задач' : 'Порядок выбранных задач'}</h2><span className="task-role">В результате: {result.tasks.length}{listReady ? ' из ' + requested.length : ''}</span></div>}
         {tab === 'top' && listError && <div className="row"><p role="alert">Не удалось обновить связи задач: {listError}</p><button type="button" className="secondary" onClick={onReloadList}>Повторить загрузку</button></div>}
         <TaskRanking tasks={result.tasks} allTasks={allTasks} showLinks={tab === 'top' && listReady} dataRevision={dataRevision}/>
-        {tab === 'plan' && listReady && excluded.length > 0 && <section className="box stack excluded-tasks"><div className="row heading"><h3>Исключённые задачи ({excluded.length}) <HelpTip text="Незавершённые предшественники должны быть доступны и включены в расчёт."/></h3></div>{selection!==null&&addableMissing.length>0&&<button type="button" className="secondary" onClick={includeMissing}>Добавить предшествующие ({addableMissing.length}) и пересчитать</button>}<ul className="record-list">{excludedDetails.map(({task,missing})=><li key={task.id} className="stack"><TaskDescription taskId={task.id} revision={dataRevision} renderHeader={toggle => <div className="row ranking-excluded-heading"><span className="missing-mark" aria-hidden="true">!</span><RankingTaskHeading task={task} toggle={toggle}/></div>}/>{missing.length?<div className="row missing-dependencies"><small>Не выбраны:</small>{missing.map(dep=><span className="tag" key={dep.id} title={activeIds.has(dep.id)?'Можно добавить в выбор':'Недоступна для выбора'}>{dep.name}{!activeIds.has(dep.id)&&' · недоступна'}</span>)}</div>:null}</li>)}</ul></section>}
+        {tab === 'plan' && listReady && excluded.length > 0 && <section className="box stack excluded-tasks"><div className="row heading"><h3>Исключённые задачи ({excluded.length}) <HelpTip text="Незавершённые предшественники должны быть доступны и включены в расчёт."/></h3></div>{selection!==null&&addableMissing.length>0&&<button type="button" className="secondary" onClick={includeMissing}>Добавить предшествующие ({addableMissing.length}) и пересчитать</button>}<ul className="record-list">{excludedDetails.map(({task,missing})=><li key={task.id} className="stack"><div className="row ranking-excluded-heading"><span className="missing-mark" aria-hidden="true">!</span><RankingTaskHeading task={task}/></div><TaskDescription taskId={task.id} revision={dataRevision}/>{missing.length?<div className="row missing-dependencies"><small>Не выбраны:</small>{missing.map(dep=><span className="tag" key={dep.id} title={activeIds.has(dep.id)?'Можно добавить в выбор':'Недоступна для выбора'}>{dep.name}{!activeIds.has(dep.id)&&' · недоступна'}</span>)}</div>:null}</li>)}</ul></section>}
 
       </>}
   </section>;
-}
-
-function LinkDialog({ task, allTasks, onClose, onLinked, user, adminArea=false }) {
-  const listPath=adminArea?'/admin/tasks':'/tasks';
-  const dialog=useRef(null), saving=useRef(false);
-  const [snapshot,setSnapshot]=useState(null), [error,setError]=useState(''), [busy,setBusy]=useState(false), [loading,setLoading]=useState(true), [reload,setReload]=useState(0);
-  const [before,setBefore]=useState([]),[after,setAfter]=useState([]),[orderedBefore,setOrderedBefore]=useState(false),[orderedAfter,setOrderedAfter]=useState(false);
-  const current=snapshot?.task||task;
-  const tasks=snapshot?.tasks||allTasks;
-  const original=directLinks(current,tasks);
-  const initialBefore=original.before.map(item=>item.id),initialAfter=original.after.map(item=>item.id);
-  const choices=[...new Map([...original.before,...tasks].map(item=>[item.id,item])).values()].filter(item=>item.id!==task.id);
-  const graph=[...tasks,current];
-  function plan(b,a,ob,oa,g=graph,ib=initialBefore,ia=initialAfter){
-    return planDependencyChanges(g,relativeEdges(task.id,b,a,ob,oa),relativeRemovals(task.id,ib,ia,b,a));
-  }
-  function valid(b,a,ob,oa){
-    try {const changes=plan(b,a,ob,oa);return user.role==='ADMIN'||[...changes.additions,...changes.removals].every(edge=>edge.taskId===task.id||['owner','editor'].includes(tasks.find(item=>item.id===edge.taskId)?.currentUserRole));} catch{return false;}
-  }
-  const validDraft=valid(before,after,orderedBefore,orderedAfter);
-  let changed=false;
-  if(snapshot&&validDraft){const p=plan(before,after,orderedBefore,orderedAfter);changed=Boolean(p.additions.length||p.removals.length);}
-  useEffect(()=>{const el=dialog.current;el.showModal();return()=>el.close();},[]);
-  useEffect(()=>{
-    const controller=new AbortController();setLoading(true);setError('');
-    Promise.all([api('/tasks/'+task.id,'GET',undefined,controller.signal),fetchTaskList(listPath,controller.signal)]).then(([full,list])=>{
-      if(controller.signal.aborted)return;
-      const links=directLinks(full,list.tasks);setSnapshot({task:full,tasks:list.tasks});setBefore(links.before.map(x=>x.id));setAfter(links.after.map(x=>x.id));setOrderedBefore(false);setOrderedAfter(false);setLoading(false);
-    }).catch(err=>{if(!controller.signal.aborted){setSnapshot(null);setLoading(false);setError(err.message);}});
-    return()=>controller.abort();
-  },[task.id,listPath,reload]);
-  async function submit(event){
-    event.preventDefault();if(saving.current||loading||!snapshot||!validDraft||!changed)return;
-    saving.current=true;setBusy(true);setError('');
-    try{
-      const [full,list]=await Promise.all([api('/tasks/'+task.id),fetchTaskList(listPath)]);
-      const fresh=directLinks(full,list.tasks);
-      const same=(a,b)=>a.length===b.length&&a.every(id=>b.includes(id));
-      if(!same(initialBefore,fresh.before.map(x=>x.id))||!same(initialAfter,fresh.after.map(x=>x.id)))throw new Error('Связи изменились на сервере. Обновите список и повторите выбор.');
-      const changes=plan(before,after,orderedBefore,orderedAfter,[...list.tasks,full]);
-      await checkDependencyPermissions(changes,user);
-      await writeDependencyChanges(changes,task.id,task.id);
-      await onLinked(task.id);
-    }catch(err){
-      setError(err.message+' Обновите список перед повторным сохранением.');setSnapshot(null);
-    }finally{saving.current=false;setBusy(false);}
-  }
-  return <dialog ref={dialog} className="panel link-dialog chain-dialog" aria-labelledby="link-title" onCancel={e=>{e.preventDefault();if(!busy)onClose();}}>
-    <form className="stack" onSubmit={submit}>
-      <div className="dependency-heading"><h2 id="link-title">Связи задачи <HelpTip text="Отмечайте и снимайте галочки, чтобы добавлять и удалять связи. Для перемены направления сначала снимите галочку. Строгий порядок создаёт дополнительные зависимости внутри группы; существующие связи между другими задачами сохраняются."/></h2></div>
-      <p className="chain-current"><strong>{current.name}</strong></p>
-      {loading?<p role="status">Загрузка…</p>:!snapshot?<button type="button" className="secondary" onClick={()=>setReload(n=>n+1)}>Обновить связи</button>:<fieldset disabled={busy} className="link-editor-fields"><legend className="sr-only">Редактирование зависимостей</legend><div className="dependency-grid">
-        <DependencyGroup title="До задачи" help="Выбранные задачи выполняются до текущей. Снимите галочку, чтобы удалить связь." choices={choices} selected={before} otherSelected={after} onChange={ids=>{setBefore(ids);setError('');}} ordered={orderedBefore} onOrdered={setOrderedBefore} canChoose={(ids,strict)=>valid(ids,after,strict,orderedAfter)}/>
-        <DependencyGroup title="После задачи" help="Выбранные задачи выполняются после текущей. Снимите галочку, чтобы удалить связь." choices={choices} selected={after} otherSelected={before} onChange={ids=>{setAfter(ids);setError('');}} ordered={orderedAfter} onOrdered={setOrderedAfter} canChoose={(ids,strict)=>valid(before,ids,orderedBefore,strict)}/>
-      </div></fieldset>}
-      {error&&<p role="alert">{error}</p>}
-      <div className="row link-editor-actions"><button disabled={busy||loading||!snapshot||!validDraft||!changed}>{busy?'Сохраняю…':'Сохранить связи'}</button><button type="button" className="secondary" autoFocus disabled={busy} onClick={onClose}>Закрыть</button></div>
-    </form>
-  </dialog>;
 }
 
 function ConfirmDialog({ title, message, onConfirm, onClose }) {
@@ -921,7 +869,7 @@ function TagManager({ onChanged, user }) {
     try { await api(editing ? '/tags/' + editing.id : '/tags', editing ? 'PATCH' : 'POST', { name: name.trim() }); setEditing(null); setName(''); setTagOpen(false); await refreshAfterTagChange('Тег сохранён.'); }
     catch (err) { setError(err.message); } finally { setBusy(false); }
   }
-  return <section className="panel stack"><div className="row heading"><h1>Теги</h1><button type="button" disabled={busy} onClick={()=>{setEditing(null);setName('');setError('');setTagOpen(true);}}>+ Создать тег</button></div>
+  return <section className="panel stack"><div className="row heading"><h1>Теги {items !== null && <span className="task-total" aria-label={'Всего тегов: '+items.length} title="Всего тегов">{items.length}</span>}</h1><button type="button" disabled={busy} onClick={()=>{setEditing(null);setName('');setError('');setTagOpen(true);}}>+ Создать тег</button></div>
     {tagOpen&&<dialog ref={tagDialog} className="panel link-dialog" aria-labelledby="tag-dialog-title" onCancel={e=>{e.preventDefault();if(!busy)setTagOpen(false);}}><form className="stack" onSubmit={submit}><h2 id="tag-dialog-title">{editing?'Изменить тег':'Новый тег'}</h2><label>Название тега<input autoFocus value={name} onChange={e=>setName(e.target.value)} maxLength={50} required disabled={busy}/></label>{error&&<p role="alert">{error}</p>}<div className="row"><button disabled={busy||!name.trim()}>{busy?'Сохраняю…':'Сохранить'}</button><button type="button" className="secondary" disabled={busy} onClick={()=>{setTagOpen(false);setError('');}}>Отмена</button></div></form></dialog>}
     {!tagOpen && error && <div className="row"><p role="alert">{error}</p><button type="button" className="secondary" disabled={busy} onClick={() => {setError(''); refreshAfterTagChange('Повторная загрузка.');}}>Обновить данные</button></div>}{items === null ? (error ? null : <p role="status">Загрузка…</p>) : items.length ? <ul className="record-list">{items.map(item => <li className="row" key={item.id}><span className="tag-list-name"><span className="tag">{item.name}</span></span>{isSystemTag(item) ? <SystemTagLabel tag={item}/> : !canManageTag(item,user) ? <small title="Этот тег принадлежит другому пользователю">Чужой · только просмотр</small> : <><button className="secondary" disabled={busy} onClick={() => {setEditing(item);setName(item.name);setError('');setTagOpen(true);}}>Изменить</button><button className="danger-action" disabled={busy} onClick={() => setRemove(item)}>Удалить</button></>}</li>)}</ul> : <p>Тегов пока нет.</p>}
     {remove && <ConfirmDialog title="Удаление тега" message={'Удалить тег «' + remove.name + '» из справочника?'} onClose={() => setRemove(null)} onConfirm={async () => { await api('/tags/' + remove.id, 'DELETE'); setError(''); await refreshAfterTagChange('Тег удалён.'); }} />}
@@ -942,7 +890,7 @@ function ImportTasks({onImported,compact=false,admin=false,directory=[]}) {
   function close(){if(busy)return;setOpen(false);setFile(null);setError('');}
   function select(e){const chosen=e.target.files?.[0];e.target.value='';if(!chosen)return;setError('');setFile(null);if(!/\.(csv|json)$/i.test(chosen.name)){setError('Поддерживаются только файлы CSV и JSON.');return;}if(!chosen.size){setError('Файл не должен быть пустым.');return;}setFile(chosen);}
   async function submit(){if(!file||busy)return;setBusy(true);setError('');try{const data=new FormData();data.append('file',file);await api(admin?'/admin/tasks/import':'/tasks/import','POST',data);setFile(null);setOpen(false);try{await onImported();}catch(err){setError('Импорт выполнен, но обновить список не удалось: '+err.message);}}catch(err){setError(err.message.replace(/ISO 8601 с часовым поясом/g,'вида 2026-12-20T18:00:00+03:00'));}finally{setBusy(false);}}
-  return <div className={'import-control'+(compact?' compact':'')}><button type="button" className="secondary" disabled={busy} onClick={()=>{setOpen(true);setError('');}}>Загрузить CSV / JSON</button>{!open&&error&&<p role="alert">{error}</p>}{open&&<dialog ref={dialogRef} className="panel link-dialog" aria-labelledby="import-title" onCancel={e=>{e.preventDefault();close();}}><div className="stack"><h2 id="import-title">Импорт задач</h2><input ref={inputRef} type="file" accept=".csv,.json" onChange={select} hidden/><div className="import-file-row"><button type="button" className="secondary" disabled={busy} onClick={()=>inputRef.current?.click()}>{file?'Заменить файл':'Выбрать файл'}</button><small>{file?.name||'Файл не выбран'}</small></div><details className="import-format"><summary>Формат и примеры</summary><p>Все основные столбцы CSV и поля JSON из примера должны присутствовать. Название и приоритет обязательны; описание, срок и длительность можно не заполнять. В JSON укажите null без кавычек, в CSV оставьте соответствующую ячейку пустой, сохранив запятые. {admin?'ID владельца обязателен.':''}</p><p>Срок указывайте как в примере: год-месяц-день, затем T, часы и минуты, секунды и часовой пояс (например, +03:00). Длительность — целое число минут.</p>{admin&&<label>Владелец в примере<select value={ownerId} onChange={e=>setOwnerId(e.target.value)}><option value="">{directory?.[0]?.username ? directory[0].username+' · ID '+exampleOwnerId : 'Пример ID: '+exampleOwnerId}</option>{(directory||[]).map(item=><option value={item.id} key={item.id}>{item.username} · ID {item.id}</option>)}</select></label>}<label className="check-option"><input type="checkbox" checked={withLinks} onChange={e=>setWithLinks(e.target.checked)}/>Пример со связями задач</label>{withLinks&&<small>taskKey — уникальный ключ задачи внутри файла, dependencyKeys — ключи её предшественников. В CSV разделяйте ключи точкой с запятой, в JSON используйте массив строк.</small>}<div className="row import-example-tabs">{['csv','json'].map(format=><button key={format} type="button" className="secondary" aria-expanded={exampleFormat===format} onClick={()=>setExampleFormat(old=>old===format?'':format)}>Пример {format.toUpperCase()} {exampleFormat===format?'▴':'▾'}</button>)}</div>{exampleFormat&&<pre className="import-example"><code>{importExample(exampleFormat,admin,exampleOwnerId,withLinks)}</code></pre>}</details>{error&&<p role="alert" className="import-error">{error}</p>}<div className="row"><button disabled={busy||!file} onClick={submit}>{busy?'Загружаю…':'Импортировать'}</button><button className="secondary" disabled={busy} onClick={close}>Отмена</button></div></div></dialog>}</div>;
+  return <div className={'import-control'+(compact?' compact':'')}><button type="button" className="secondary" disabled={busy} onClick={()=>{setOpen(true);setError('');}}>Загрузить CSV / JSON</button>{!open&&error&&<p role="alert">{error}</p>}{open&&<dialog ref={dialogRef} className="panel link-dialog import-dialog" aria-labelledby="import-title" onCancel={e=>{e.preventDefault();close();}}><div className="stack"><div className="import-dialog-heading"><h2 id="import-title">Импорт задач</h2><HelpTip text={'Сохраните поля из примера. Название и приоритет обязательны. Пустые значения: null в JSON, пустая ячейка в CSV. Срок — как в примере, длительность — в минутах.' + (admin ? ' ID владельца обязателен.' : '') + (withLinks ? ' taskKey — ключ задачи; dependencyKeys — ключи предшественников (через ; в CSV).' : '')}/></div><input ref={inputRef} type="file" accept=".csv,.json" onChange={select} hidden/><div className="import-file-row"><button type="button" className="secondary" disabled={busy} onClick={()=>inputRef.current?.click()}>{file?'Заменить файл':'Выбрать файл'}</button><small>{file?.name||'Файл не выбран'}</small></div><div className="import-format import-examples">{admin&&<label>Владелец в примере<select value={ownerId} onChange={e=>setOwnerId(e.target.value)}><option value="">{directory?.[0]?.username ? directory[0].username+' · ID '+exampleOwnerId : 'Пример ID: '+exampleOwnerId}</option>{(directory||[]).map(item=><option value={item.id} key={item.id}>{item.username} · ID {item.id}</option>)}</select></label>}<label className="check-option"><input type="checkbox" checked={withLinks} onChange={e=>setWithLinks(e.target.checked)}/>Пример со связями задач</label><div className="row import-example-tabs">{['csv','json'].map(format=><button key={format} type="button" className="secondary" aria-expanded={exampleFormat===format} onClick={()=>setExampleFormat(old=>old===format?'':format)}>Пример {format.toUpperCase()} {exampleFormat===format?'▴':'▾'}</button>)}</div>{exampleFormat&&<pre className="import-example"><code>{importExample(exampleFormat,admin,exampleOwnerId,withLinks)}</code></pre>}</div>{error&&<p role="alert" className="import-error">{error}</p>}<div className="row"><button disabled={busy||!file} onClick={submit}>{busy?'Загружаю…':'Импортировать'}</button><button className="secondary" disabled={busy} onClick={close}>Отмена</button></div></div></dialog>}</div>;
 }
 
 function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute, adminArea=false, initialAdminUserId='' }) {
@@ -965,7 +913,6 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute,
   const [details, setDetails] = useState(null);
   const detailRequest = useRef(0);
   const [detailError, setDetailError] = useState('');
-  const [linkTask, setLinkTask] = useState(null);
   const [deleteTask, setDeleteTask] = useState(null);
   const [editor, setEditor] = useState(null);
   const [saveNotice, setSaveNotice] = useState(null);
@@ -974,7 +921,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute,
   const [dataRevision, setDataRevision] = useState(0);
   const [syncError, setSyncError] = useState('');
   const [query, setQuery] = useState('');
-  const [controlsOpen, setControlsOpen] = useState(adminUserId != null);
+  const [activeTool, setActiveTool] = useState(null);
   const [listLoading, setListLoading] = useState(true);
   const [listLoadError, setListLoadError] = useState('');
   const loadController = useRef(null);
@@ -999,6 +946,21 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute,
   const [checkingPermission, setCheckingPermission] = useState(null);
   const requestNumber = useRef(0);
   const invalidDateRange = Boolean(deadlineFrom && deadlineTo && deadlineFrom > deadlineTo);
+  const filterActive = Boolean(status || priority !== '' || tagFilter || deadlineFrom || deadlineTo);
+  const toolArea = useRef(null);
+  useEffect(() => {
+    if (!activeTool) return;
+    function closeOutside(event) { if (!toolArea.current?.contains(event.target)) setActiveTool(null); }
+    function closeOnEscape(event) {
+      if (event.key === 'Escape') {
+        setActiveTool(null);
+        toolArea.current?.querySelector(`[data-tool="${activeTool}"]`)?.focus();
+      }
+    }
+    document.addEventListener('pointerdown', closeOutside);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => { document.removeEventListener('pointerdown', closeOutside); document.removeEventListener('keydown', closeOnEscape); };
+  }, [activeTool]);
 
   const load = useCallback(async () => {
     loadController.current?.abort();
@@ -1182,7 +1144,6 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute,
         setStatusFeedback(current => current?.id === task.id ? null : current);
       }
       if (action === 'edit') setEditor({ task: full });
-      if (action === 'link') setLinkTask(task);
       if (action === 'delete') setDeleteTask(task);
     } catch (err) {
       setPermissionFeedback({ id: task.id, message: err.message });
@@ -1215,11 +1176,6 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute,
     setSyncError('');
     const problems = await refreshData({tags, roles});
     if (problems.length) setSyncError(message + ' Не удалось обновить данные: ' + problems.join('; '));
-  }
-
-  async function refreshAfterLink() {
-    setLinkTask(null);
-    await refreshAfterMutation('Связи сохранены.', false, false);
   }
 
   async function refreshAfterSave() {
@@ -1363,22 +1319,21 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute,
             <button type="button" disabled={reopeningSavedTask || (adminArea && !directory)} onClick={() => setEditor({ task: null })}>+ Новая задача</button>
           </div>
         </div>
-        {adminArea&&<details className="admin-user-multi"><summary>Участники задачи <span>{adminFilter.length ? 'Выбрано: '+adminFilter.length : 'Все пользователи'}</span></summary><div className="admin-user-picker"><input type="search" value={adminFilterQuery} onChange={e=>setAdminFilterQuery(e.target.value)} placeholder="Поиск по логину" aria-label="Поиск по списку пользователей"/><div className="row"><button type="button" className="secondary" onClick={()=>setAdminFilter([])}>Все пользователи</button>{adminFilter.length>0&&<small>Выбрано: {adminFilter.length}</small>}</div><div className="admin-user-options">{(directory||[]).filter(item=>adminFilter.includes(String(item.id))||item.username.toLowerCase().includes(adminFilterQuery.trim().toLowerCase())).map(item=><label className="check-option" key={item.id}><input type="checkbox" checked={adminFilter.includes(String(item.id))} onChange={e=>setAdminFilter(ids=>e.target.checked?[...new Set([...ids,String(item.id)])]:ids.filter(id=>id!==String(item.id)))}/><span>{item.username}</span></label>)}</div></div></details>}
+        {adminArea&&<details className="admin-user-multi"><summary>Участники задачи <span>{adminFilter.length ? 'Выбрано: '+adminFilter.length : 'Все пользователи'}</span></summary><div className="admin-user-picker"><input type="search" value={adminFilterQuery} onChange={e=>setAdminFilterQuery(e.target.value)} placeholder="Поиск по логину" aria-label="Поиск по списку пользователей"/><div className="row"><button type="button" className="secondary" onClick={()=>setAdminFilter([])}>Все пользователи</button>{adminFilter.length>0&&<span className="task-total" aria-label={'Выбрано пользователей: '+adminFilter.length}>{adminFilter.length}</span>}</div><div className="admin-user-options choice-list compact-choice-list" tabIndex={0} role="group" aria-label="Список пользователей">{(directory||[]).filter(item=>adminFilter.includes(String(item.id))||item.username.toLowerCase().includes(adminFilterQuery.trim().toLowerCase())).map(item=><label className="check-option" key={item.id}><input type="checkbox" checked={adminFilter.includes(String(item.id))} onChange={e=>setAdminFilter(ids=>e.target.checked?[...new Set([...ids,String(item.id)])]:ids.filter(id=>id!==String(item.id)))}/><span className="record-name" title={item.username}>{item.username}</span></label>)}</div></div></details>}
+        <div className="search-tool-area" ref={toolArea}>
         <section className="task-search" aria-labelledby="search-heading">
             <h2 id="search-heading">Поиск задач</h2>
-            <div className="task-search-field"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.5 4.5"/></svg>
+            <div className="search-tool-row"><div className="task-search-field"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.5 4.5"/></svg>
             <input type="search" maxLength={255} aria-label="Поиск по названию" placeholder="Введите название задачи…"
               value={query} onChange={event => { if (event.target.value === query) return; loadController.current?.abort(); requestNumber.current += 1; setListLoading(true); setQuery(event.target.value); }} /></div>
+            <div className="search-tool-buttons">
+              <div className="search-tool-button-wrap"><button type="button" data-tool="sort" className={'secondary search-tool-button' + (sort ? ' has-selection' : '')} aria-label="Сортировка" aria-expanded={activeTool === 'sort'} aria-controls="task-sort-panel" onClick={() => setActiveTool(value => value === 'sort' ? null : 'sort')}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M8 19V5m-4 4 4-4 4 4M16 5v14m-4-4 4 4 4-4"/></svg></button><span className="search-tool-tip" aria-hidden="true">Сортировка</span></div>
+              <div className="search-tool-button-wrap"><button type="button" data-tool="filters" className={'secondary search-tool-button' + (filterActive ? ' has-selection' : '')} aria-label="Фильтры" aria-expanded={activeTool === 'filters'} aria-controls="task-filter-panel" onClick={() => setActiveTool(value => value === 'filters' ? null : 'filters')}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 5h18l-7 8v5l-4 2v-7z"/></svg></button><span className="search-tool-tip" aria-hidden="true">Фильтры</span></div>
+            </div></div>
             {(listLoading || listLoadError || (adminUserId != null && query.trim() && Number.isFinite(timings?.search))) && <div className="task-search-info">{(listLoading||listLoadError)&&<small>{listLoading ? 'Поиск и загрузка…' : 'Не удалось обновить результаты'}</small>}{adminUserId != null && !listLoading && !listLoadError && query.trim() && <ExecutionTime label="Время поиска" value={timings?.search}/>}</div>}
           </section>
-        <section className="task-tools-disclosure">
-          <button type="button" className="secondary task-controls-toggle" aria-expanded={controlsOpen} aria-controls="task-tools-controls" onClick={() => setControlsOpen(value => !value)}>
-            <span className="controls-label">Фильтры и сортировка</span>
-            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6"/></svg>
-          </button>
-          <div id="task-tools-controls" hidden={!controlsOpen}>
-        <div className="task-tools-grid task-tools-controls">
-          <section className="task-tool" aria-labelledby="filters-heading">
+        <div className="task-tools-grid task-tools-controls separate-tools" hidden={!activeTool}>
+          <section id="task-filter-panel" className="task-tool filter-tool" aria-labelledby="filters-heading" hidden={activeTool !== 'filters'}>
             <h2 id="filters-heading">Фильтры</h2>
             <div className="task-filter-grid filter-pills">
               <label className={status ? 'filter-active' : undefined}>Статус
@@ -1406,7 +1361,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute,
               onClick={() => { setStatus(''); setPriority(''); setDeadlineFrom(''); setDeadlineTo(''); setTagFilter(''); }}>Сбросить фильтры</button>}
             {invalidDateRange && <p role="alert">Начальная дата позже конечной. Фильтр по сроку пока не применяется.</p>}
           </section>
-          <section className="task-tool" aria-labelledby="sort-heading">
+          <section id="task-sort-panel" className="task-tool sort-tool" aria-labelledby="sort-heading" hidden={activeTool !== 'sort'}>
             <h2 id="sort-heading">Сортировка</h2>
             <div className="sort-choices" role="group" aria-label="Поле сортировки">{[['','Без сортировки'],['PRIORITY','По приоритету'],['DEADLINE','По сроку'],['NAME','По названию'],['CREATED_AT','По дате создания'],['TAGS','По тегам']].map(([value,label])=><button type="button" key={value} className="secondary sort-choice" aria-pressed={sort===value} onClick={()=>setSort(value)}>{label}</button>)}</div>
             {sort && <label>Направление<select value={direction} onChange={event => setDirection(event.target.value)}><option value="ASC">По возрастанию</option><option value="DESC">По убыванию</option></select></label>}
@@ -1416,14 +1371,13 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute,
               </select>
             </label>}
             {adminUserId != null && serverSortFields.has(sort) && sortAlgorithm !== 'COMPARE' && <div className="admin-sort-time"><span>Время сортировки</span><strong>{listLoading ? "…" : Number.isFinite(timings?.list) ? milliseconds.format(timings.list)+" мс" : "—"}</strong></div>}
-          </section>
-        </div>
         {adminUserId != null && !listLoading && !listLoadError && timings && <div className="admin-measurements stack">
           <div className="row"><ExecutionTime label="Время запроса списка" value={timings.request}/>{sort && !serverSortFields.has(sort) && <small>Это поле сортируется в браузере; серверные алгоритмы неприменимы.</small>}</div>
           {serverSortFields.has(sort) && sortAlgorithm === 'COMPARE' && <AlgorithmComparison key={JSON.stringify([timings.params,sortAlgorithm,dataRevision])} path="/admin/tasks" params={adminArea?timings.params:new URLSearchParams({...Object.fromEntries(new URLSearchParams(timings.params)),userIds:String(adminUserId),...(query.trim()?{query}: {})}).toString()} kinds={['MERGE','QUICK','INSERTION']} />}
         </div>}
-          </div>
-        </section>
+          </section>
+        </div>
+        </div>
       </section>}
       {editor && <TaskForm key={editor.task?.id || 'new'} task={editor.task} adminCreate={adminArea} initialOwnerId={adminFilter.length===1?Number(adminFilter[0]):user.id} tags={assignableTags} directory={directory} user={user} allTasks={allTasks} onSave={save} onCancel={() => setEditor(null)} />}
       {listReady && !listLoading && listLoadError && <section className="panel stack"><p role="alert">Не удалось загрузить список задач: {listLoadError}</p><button type="button" className="secondary" onClick={() => load().catch(() => {})}>Повторить загрузку</button></section>}
@@ -1441,6 +1395,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute,
               {task.memberCount > 1 && roleLabels[role] && <span className="task-role">{roleLabels[role]}</span>}
             </div>
           </TaskLinkDisclosure>
+          <TaskDescription taskId={task.id} revision={dataRevision} base={tasksBase}/>
           <div className="row task-card-meta">
             <TaskStatusPicker task={task} onChange={changeTaskStatus} disabled={busy || statusChanging !== null || checkingPermission !== null} readOnly={user.role !== 'ADMIN' && role === 'viewer'}/>
             <span className="task-role">Приоритет {task.priority}</span><DurationLabel task={task}/>
@@ -1451,11 +1406,6 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute,
           </div>
 
           {task.tags.length > 0 && <div className="row task-card-tags">{task.tags.map(tag => <span className="tag" key={tag.id}>{tag.name}</span>)}</div>}
-          <TaskDescription taskId={task.id} revision={dataRevision}>
-            {(user.role === 'ADMIN' || role !== 'viewer') && <><button type="button" className="secondary link-action" disabled={busy || checkingPermission !== null}
-              onClick={() => runCardAction(task, 'link')}>↗ Связать</button>
-            </>}
-          </TaskDescription>
 
           {checkingPermission === task.id && <p role="status">Проверяю права…</p>}
           {permissionFeedback?.id === task.id && <p role="alert">{permissionFeedback.message}</p>}
@@ -1463,8 +1413,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute,
       })}</div>
     </>}
     {deleteTask && <ConfirmDialog title="Удаление задачи" message={'Удалить задачу «' + deleteTask.name + '»? Это действие нельзя отменить.'} onClose={() => setDeleteTask(null)} onConfirm={async () => { await api(tasksBase + '/' + deleteTask.id, 'DELETE'); if (String(routeTaskId) === String(deleteTask.id)) closeDetails(); await refreshAfterMutation('Задача удалена.'); }} />}
-    {linkTask && <LinkDialog task={linkTask} allTasks={allTasks} user={user} adminArea={adminArea}
-      onClose={() => { setLinkTask(null); refreshAfterMutation('Окно связывания закрыто.', false, false); }} onLinked={refreshAfterLink} />}
+
   </main>;
 }
 
@@ -1492,11 +1441,11 @@ function AdminUsers({user,onTabChange}) {
     try {created=await api('/admin/users','POST',{username:values.get('username').trim(),password:values.get('password')});if(!created?.id) {setCreate(false);resource.refresh();setError('Сервер не вернул идентификатор аккаунта. Проверьте список пользователей.');return;}if(values.get('role')==='ADMIN'&&created.role!=='ADMIN')await api('/admin/users/'+created.id+'/role','PUT',{role:'ADMIN'});setCreate(false);resource.refresh();}catch(err){if(created){setCreate(false);resource.refresh();setError('Аккаунт создан, но роль не изменена: '+err.message+'. Измените роль в таблице.');}else setError(err.message);}finally{setBusy(false);}
   }
   async function changeRole(item,role){if(busy||item.id===user.id||item.role===role)return;if(!window.confirm('Изменить роль пользователя «'+item.username+'» на «'+(role==='ADMIN'?'Администратор':'Пользователь')+'»?'))return;setBusy(true);setError('');try{await api('/admin/users/'+item.id+'/role','PUT',{role});resource.refresh();}catch(err){setError(err.message);}finally{setBusy(false);}}
-  return <div className="stack"><div className="row heading"><h1>Пользователи</h1><button type="button" onClick={()=>{setCreate(v=>!v);setError('');}}>{create?'Закрыть форму':'+ Создать пользователя'}</button></div>
+  return <div className="stack"><div className="row heading"><h1>Пользователи <span className="task-total" aria-label={'Показано пользователей: '+rows.length} title="Показано пользователей">{rows.length}</span></h1><button type="button" onClick={()=>{setCreate(v=>!v);setError('');}}>{create?'Закрыть форму':'+ Создать пользователя'}</button></div>
     {create&&<form className="box stack" onSubmit={submit}><div className="admin-fields"><label>Логин<input name="username" maxLength={50} required autoComplete="off"/></label><label>Пароль<input name="password" type="password" minLength={8} maxLength={32} required autoComplete="new-password"/></label><label>Роль<select name="role" defaultValue="USER"><option value="USER">Пользователь</option><option value="ADMIN">Администратор</option></select></label></div><small>8–32 символа: английские буквы обоих регистров, цифра и спецсимвол; без пробелов.</small>{error&&<p role="alert">{error}</p>}<div className="row"><button disabled={busy}>{busy?'Создаю…':'Создать'}</button></div></form>}
     {!create&&error&&<p role="alert">{error}</p>}
     <input type="search" maxLength={50} aria-label="Поиск пользователей" placeholder="Поиск по логину" value={search} onChange={e=>setSearch(e.target.value)}/>
-    {resource.data===null?<ResourceStatus resource={resource}/>:<><small>Найдено: {rows.length} из {resource.data.length}</small><div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Логин</th><th>ID</th><th>Роль</th><th>Действия</th></tr></thead><tbody>{rows.map(item=><tr key={item.id}><td><strong>{item.username}</strong>{item.id===user.id&&<small> · Вы</small>}</td><td>{item.id}</td><td><select aria-label={'Роль пользователя '+item.username} value={item.role} disabled={busy||item.id===user.id} onChange={e=>changeRole(item,e.target.value)}><option value="USER">Пользователь</option><option value="ADMIN">Администратор</option></select></td><td><div className="row"><button type="button" className="secondary" onClick={()=>onTabChange('adminTasks',item.id)}>Задачи</button><button type="button" className="danger-action" disabled={item.id===user.id} title={item.id===user.id?'Нельзя удалить текущий аккаунт из интерфейса':undefined} onClick={()=>setRemove(item)}>Удалить</button></div></td></tr>)}</tbody></table></div>{!rows.length&&<p>Пользователи не найдены.</p>}</>}
+    {resource.data===null?<ResourceStatus resource={resource}/>:<><div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Логин</th><th>ID</th><th>Роль</th><th>Действия</th></tr></thead><tbody>{rows.map(item=><tr key={item.id}><td><strong>{item.username}</strong>{item.id===user.id&&<small> · Вы</small>}</td><td>{item.id}</td><td><select aria-label={'Роль пользователя '+item.username} value={item.role} disabled={busy||item.id===user.id} onChange={e=>changeRole(item,e.target.value)}><option value="USER">Пользователь</option><option value="ADMIN">Администратор</option></select></td><td><div className="row"><button type="button" className="secondary" onClick={()=>onTabChange('adminTasks',item.id)}>Задачи</button><button type="button" className="danger-action" disabled={item.id===user.id} title={item.id===user.id?'Нельзя удалить текущий аккаунт из интерфейса':undefined} onClick={()=>setRemove(item)}>Удалить</button></div></td></tr>)}</tbody></table></div>{!rows.length&&<p>Пользователи не найдены.</p>}</>}
     {remove&&<ConfirmDialog title="Удаление пользователя" message={'Удалить аккаунт «'+remove.username+'»? Личные теги и данные аккаунта будут удалены. Если у пользователя есть задачи или участие в чужих задачах, сервер может запретить удаление. Действие необратимо.'} onClose={()=>setRemove(null)} onConfirm={async()=>{try{await api('/admin/users/'+remove.id,'DELETE');resource.refresh();}catch(err){if(err.status===409)throw new Error('Пользователь связан с задачами. Сначала удалите принадлежащие ему тестовые задачи или снимите участие.');throw err;}}}/>}
   </div>;
 }
@@ -1504,7 +1453,7 @@ function AdminUsers({user,onTabChange}) {
 function AdminTags(){
   const resource=useAdminResource('/admin/tags');const [query,setQuery]=useState(''),[scope,setScope]=useState('all');
   const rows=(resource.data||[]).filter(tag=>(scope==='all'||(scope==='system'?isSystemTag(tag):!isSystemTag(tag)))&&[tag.name,tag.ownerUsername||'Системный'].some(value=>value.toLocaleLowerCase('ru').includes(query.trim().toLocaleLowerCase('ru'))));
-  return <div className="stack"><h1>Все теги</h1><div className="admin-fields"><input type="search" aria-label="Поиск по тегу или владельцу" placeholder="Название или владелец" value={query} onChange={e=>setQuery(e.target.value)}/><select aria-label="Тип тега" value={scope} onChange={e=>setScope(e.target.value)}><option value="all">Все теги</option><option value="system">Системные</option><option value="personal">Пользовательские</option></select></div>{resource.data===null?<ResourceStatus resource={resource}/>:<><small>Найдено: {rows.length} из {resource.data.length}</small><div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Тег</th><th>Владелец</th><th>Тип</th></tr></thead><tbody>{rows.map(tag=><tr key={tag.id}><td><span className="tag">{tag.name}</span></td><td>{tag.ownerUsername||'—'}</td><td>{isSystemTag(tag)?'Системный · неизменяемый':'Пользовательский'}</td></tr>)}</tbody></table></div>{!rows.length&&<p>Теги не найдены.</p>}</>}<small>Общий справочник доступен для просмотра. Собственные теги можно изменить во вкладке «Теги» личного кабинета.</small></div>;
+  return <div className="stack"><h1>Все теги <span className="task-total" aria-label={'Показано тегов: '+rows.length} title="Показано тегов">{rows.length}</span></h1><div className="admin-fields"><input type="search" aria-label="Поиск по тегу или владельцу" placeholder="Название или владелец" value={query} onChange={e=>setQuery(e.target.value)}/><select aria-label="Тип тега" value={scope} onChange={e=>setScope(e.target.value)}><option value="all">Все теги</option><option value="system">Системные</option><option value="personal">Пользовательские</option></select></div>{resource.data===null?<ResourceStatus resource={resource}/>:<><div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Тег</th><th>Владелец</th><th>Тип</th></tr></thead><tbody>{rows.map(tag=><tr key={tag.id}><td><span className="tag">{tag.name}</span></td><td>{tag.ownerUsername||'—'}</td><td>{isSystemTag(tag)?'Системный · неизменяемый':'Пользовательский'}</td></tr>)}</tbody></table></div>{!rows.length&&<p>Теги не найдены.</p>}</>}<small>Общий справочник доступен для просмотра. Собственные теги можно изменить во вкладке «Теги» личного кабинета.</small></div>;
 }
 function AdminStatistics(){
   const resource=useAdminResource('/admin/statistics');
