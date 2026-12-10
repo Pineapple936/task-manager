@@ -375,10 +375,10 @@ function DependencyGroup({ title, help, choices, selected, otherSelected, onChan
   }
   return <section className="dependency-group stack">
     <div className="dependency-heading"><h3>{title} <small>{selected.length}</small></h3><HelpTip text={help}/></div>
-    <input type="search" aria-label={'Поиск: '+title} value={search} onChange={event => setSearch(event.target.value)} placeholder="Найти задачу"/>
+    <input type="search" aria-label={'Поиск: '+title} onKeyDown={event=>{if(event.key==='Enter')event.preventDefault();}} value={search} onChange={event => setSearch(event.target.value)} placeholder="Найти задачу"/>
     {shown.length ? <div className="choice-list compact-choice-list" tabIndex={0} role="group" aria-label={title}>{shown.map(item => {
       const checked = selected.includes(item.id), opposite = otherSelected.includes(item.id), next = candidates.get(item.id);
-      const unavailable = checked ? !valid(selected.filter(id=>id!==item.id)) : (opposite || !next);
+      const unavailable = checked ? valid(selected) && !valid(selected.filter(id=>id!==item.id)) : (opposite || !next);
       return <label className={'check-option' + (unavailable ? ' unavailable-choice' : '')} key={item.id}>
         <input type="checkbox" checked={checked} disabled={unavailable} onChange={event => onChange(event.target.checked ? next : selected.filter(id => id !== item.id))}/>
         <span className="record-name" title={item.name}>{item.name}</span>
@@ -386,7 +386,7 @@ function DependencyGroup({ title, help, choices, selected, otherSelected, onChan
       </label>;
     })}</div> : <small>Нет задач по текущим условиям.</small>}
     {selected.length > 1 && <>
-      <label className="check-option dependency-order-toggle"><input type="checkbox" checked={ordered} disabled={!ordered && !orderOption} onChange={event => { if (event.target.checked && orderOption) onChange(orderOption); onOrdered(event.target.checked); }}/>Строгий порядок</label>
+      <label className="check-option dependency-order-toggle" title={ordered||orderOption?'Каждая следующая задача зависит от предыдущей':'Текущие связи или права не позволяют задать строгий порядок'}><input type="checkbox" checked={ordered} disabled={!ordered && !orderOption} onChange={event => { if (event.target.checked && orderOption) onChange(orderOption); onOrdered(event.target.checked); }}/>Строгий порядок</label>
       {ordered ? <><ol className="chain-list compact-chain-list">{selected.map((id,i) => <li className="row" key={id}><span className="record-name">{i+1}. {names.get(id) || 'Недоступная задача'}</span><button type="button" className="secondary" disabled={i === 0 || !valid(moved(i,-1))} aria-label="Переместить выше" onClick={() => move(i,-1)}>↑</button><button type="button" className="secondary" disabled={i === selected.length - 1 || !valid(moved(i,1))} aria-label="Переместить ниже" onClick={() => move(i,1)}>↓</button></li>)}</ol></> : <small className="sr-only">{orderOption ? 'Порядок свободный.' : 'Строгий порядок недоступен.'}</small>}
     </>}
   </section>;
@@ -419,7 +419,7 @@ function TaskForm({ task, onSave, onCancel, tags = [], directory, user, allTasks
   const canManageMembers = !task || user.role === 'ADMIN' || (task.members || []).some(member => member.userId === user.id && member.role === 'owner');
   const [newMembers, setNewMembers] = useState([]);
   const [memberChanges, setMemberChanges] = useState({});
-  const [ownerId, setOwnerId] = useState(initialOwnerId || user.id);
+  const [ownerId, setOwnerId] = useState(()=>directory?.some(item=>item.id===initialOwnerId)?initialOwnerId:user.id);
   const [initialBefore] = useState(() => (task?.dependencies || []).map(item => item.id));
   const [initialAfter] = useState(() => task ? directLinks(task, allTasks).after.map(item => item.id) : []);
   const [dependencies, setDependencies] = useState(initialBefore);
@@ -451,7 +451,7 @@ function TaskForm({ task, onSave, onCancel, tags = [], directory, user, allTasks
     if (!name) return;
     const sameName = tag => tag.name.toLocaleLowerCase('ru') === name.toLocaleLowerCase('ru');
     // Повторный ввод уже прикреплённого тега не должен создавать его копию.
-    const existing = (task?.tags || []).find(sameName) || tags.find(sameName);
+    const existing = tags.find(tag=>sameName(tag)&&canManageTag(tag,user)) || tags.find(tag=>sameName(tag)&&isSystemTag(tag)) || (task?.tags || []).find(sameName) || tags.find(sameName);
     if (existing) toggleTag(existing.id, true);
     else if (!newTags.some(tag => tag.toLocaleLowerCase('ru') === name.toLocaleLowerCase('ru'))) setNewTags(items => [...items, name]);
     setTagName('');
@@ -504,7 +504,7 @@ function TaskForm({ task, onSave, onCancel, tags = [], directory, user, allTasks
         <label>Срок выполнения {(!task || task.deadline) && '*'}<input name="deadline" type="datetime-local" defaultValue={localDateTime(task?.deadline)} required={!task || Boolean(task.deadline)} /></label>
         <label>Статус<select name="status" defaultValue={task?.status || 'planned'}>{Object.entries(statuses).map(([key,title]) => <option key={key} value={key}>{title}</option>)}</select></label>
       </div>
-      <div className="duration-field"><span className="duration-label">Длительность <small>необязательно</small></span><div className="duration-inputs"><label>Часы<input name="durationHours" type="number" min="0" max="35791394" step="1" placeholder="0" defaultValue={task?.estimatedDurationMinutes ? Math.floor(task.estimatedDurationMinutes / 60) : ''}/></label><label>Минуты<input name="durationMinutes" type="number" min="0" max="59" step="1" placeholder="0" defaultValue={task?.estimatedDurationMinutes ? task.estimatedDurationMinutes % 60 : ''}/></label></div></div>
+      <div className="duration-field"><span className="duration-label">Длительность <small>необязательно</small><HelpTip text="Оценка времени выполнения. При одинаковых приоритете и сроке сервер рекомендует сначала более короткую задачу."/></span><div className="duration-inputs"><label>Часы<input name="durationHours" type="number" min="0" max="35791394" step="1" placeholder="0" defaultValue={task?.estimatedDurationMinutes ? Math.floor(task.estimatedDurationMinutes / 60) : ''}/></label><label>Минуты<input name="durationMinutes" type="number" min="0" max="59" step="1" placeholder="0" defaultValue={task?.estimatedDurationMinutes ? task.estimatedDurationMinutes % 60 : ''}/></label></div></div>
       <FormSection title="Совместное выполнение" count={(task?.members || []).filter(member => member.role !== 'owner' && memberChanges[member.userId] !== null).length + newMembers.filter(member => task || !adminCreate || member.userId !== ownerId).length}>
         {!task && <div className="member-edit-row"><MemberAvatar username={adminCreate ? (directory || []).find(item=>item.id===ownerId)?.username || user.username : user.username}/><strong>{adminCreate ? (directory || []).find(item=>item.id===ownerId)?.username || user.username : user.username}</strong><span className="task-role">Владелец</span></div>}
         {canManageMembers ? <>
@@ -534,8 +534,8 @@ function TaskForm({ task, onSave, onCancel, tags = [], directory, user, allTasks
       </FormSection>
       <FormSection title="Связи с другими задачами" count={dependencies.length + successors.length} sectionRef={dependenciesSection}>
         <div className="dependency-intro"><span>До и после текущей задачи</span><HelpTip text="Выберите независимые задачи до и после текущей. Строгий порядок добавляет связи между выбранными задачами. Выключение режима не удаляет ранее сохранённые связи."/></div><div className="dependency-grid">
-        <DependencyGroup title="Выполнить до этой задачи" help="Все выбранные задачи должны завершиться раньше текущей." choices={dependencyChoices} selected={dependencies} otherSelected={successors} onChange={ids => {setDependencies(ids); setError('');}} ordered={orderedBefore} onOrdered={setOrderedBefore} canChoose={(ids,strict) => validDependencies(ids, successors, strict, orderedAfter)}/>
-        <DependencyGroup title="Выполнить после этой задачи" help="Выбранные задачи будут зависеть от текущей." choices={dependencyChoices} selected={successors} otherSelected={dependencies} onChange={ids => {setSuccessors(ids); setError('');}} ordered={orderedAfter} onOrdered={setOrderedAfter} canChoose={(ids,strict) => validDependencies(dependencies, ids, orderedBefore, strict)}/>
+        <DependencyGroup title="До задачи" help="Все выбранные задачи должны завершиться раньше текущей." choices={dependencyChoices} selected={dependencies} otherSelected={successors} onChange={ids => {setDependencies(ids); setError('');}} ordered={orderedBefore} onOrdered={setOrderedBefore} canChoose={(ids,strict) => validDependencies(ids, successors, strict, orderedAfter)}/>
+        <DependencyGroup title="После задачи" help="Выбранные задачи будут зависеть от текущей." choices={dependencyChoices} selected={successors} otherSelected={dependencies} onChange={ids => {setSuccessors(ids); setError('');}} ordered={orderedAfter} onOrdered={setOrderedAfter} canChoose={(ids,strict) => validDependencies(dependencies, ids, orderedBefore, strict)}/>
         </div>{!dependenciesValid && <p role="alert">Измените конфликтующие связи.</p>}
       </FormSection>
 
@@ -871,22 +871,22 @@ function LinkDialog({ task, allTasks, onClose, onLinked, user, adminArea=false }
         <div className="link-mode-options" role="group" aria-label="Как связать задачи">
           {[['before','До текущей'],['after','После текущей'],['chain','Строгая цепочка']].map(([value,label]) => <button key={value} type="button" disabled={busy} className={linkMode === value ? '' : 'secondary'} aria-pressed={linkMode === value} onClick={() => changeMode(value)}>{label}</button>)}
         </div>
-        <input type="search" aria-label="Найти задачу" value={search} disabled={busy} onChange={e => setSearch(e.target.value)} placeholder="Найти задачу"/>
+        <input type="search" aria-label="Найти задачу" onKeyDown={event=>{if(event.key==='Enter')event.preventDefault();}} value={search} disabled={busy} onChange={e => setSearch(e.target.value)} placeholder="Найти задачу"/>
         <div className="box stack chain-picker">
           <div className="row heading"><strong>Доступные задачи</strong><button type="button" className="secondary" disabled={busy || !addable.length} onClick={addAll}>{search.trim() ? 'Добавить найденные' : 'Добавить все новые'}</button></div>
           <div className="choice-list recommendation-choices compact-choice-list" tabIndex={0} role="group" aria-label="Доступные задачи">
             <label className="check-option chain-saved"><input type="checkbox" checked disabled/><span className="record-name">{currentTask.name}</span><small>Текущая</small></label>
             {choices.map(item => {
               const unavailable = !existing.has(item.id) && !selected.includes(item.id) && !candidates.get(item.id);
-              return <label key={item.id} className={'check-option' + (existing.has(item.id) ? ' chain-saved' : unavailable ? ' unavailable-choice' : '')}><input type="checkbox" checked={existing.has(item.id) || selected.includes(item.id)} disabled={busy || existing.has(item.id) || unavailable} onChange={e => {setSelected(e.target.checked ? candidates.get(item.id) : selected.filter(id => id !== item.id));setError('');}}/><span className="record-name" title={item.name}>{item.name}</span>{existing.has(item.id) ? <small>{beforeIds.has(item.id) ? 'Уже связана · до' : 'Уже связана · после'}</small> : unavailable ? <small title="Цикл или недостаточно прав">Недоступна</small> : <TaskStatus status={item.status}/>}</label>;
+              return <label key={item.id} className={'check-option' + (existing.has(item.id) ? ' chain-saved' : unavailable ? ' unavailable-choice' : '')}><input type="checkbox" checked={existing.has(item.id) || selected.includes(item.id)} disabled={busy || existing.has(item.id) || unavailable} onChange={e => {setSelected(e.target.checked ? candidates.get(item.id) : selected.filter(id => id !== item.id));setError('');}}/><span className="record-name" title={item.name}>{item.name}</span>{existing.has(item.id) ? <small title="Связь уже сохранена">{beforeIds.has(item.id) ? 'До' : 'После'}</small> : unavailable ? <small title="Цикл или недостаточно прав">Недоступна</small> : <TaskStatus status={item.status}/>}</label>;
             })}
           </div>
           {!addable.length && <small>Нет новых задач для добавления по текущим условиям.</small>}
         </div>
-        <div className="row heading"><strong>{linkMode === 'chain' ? 'Новая последовательность' : 'Выбрано новых задач'} ({linkMode === 'chain' ? selected.length : selected.length - 1})</strong><button type="button" className="secondary" disabled={busy || selected.length === 1} onClick={() => setSelected([task.id])}>Очистить выбор</button></div>
+        <div className="row heading chain-selection-heading"><strong>{linkMode === 'chain' ? 'Последовательность' : 'Выбрано'} ({linkMode === 'chain' ? selected.length : selected.length - 1})</strong><button type="button" className="secondary" disabled={busy || selected.length === 1} onClick={() => setSelected([task.id])}>Очистить выбор</button></div>
         {linkMode === 'chain' ? <ol className="chain-list compact-chain-list">{selected.map((id,i) => <li className="row" key={id}><span className="record-name"><strong>{i + 1}.</strong> {byId.get(id)?.name || 'Недоступная задача'} {id === task.id && <small>(текущая)</small>}</span><button type="button" className="secondary" aria-label="Переместить выше" disabled={busy || i === 0 || !validSelection(moved(i,-1))} onClick={() => move(i,-1)}>↑</button><button type="button" className="secondary" aria-label="Переместить ниже" disabled={busy || i === selected.length - 1 || !validSelection(moved(i,1))} onClick={() => move(i,1)}>↓</button><button type="button" className="secondary" aria-label="Исключить задачу" disabled={busy || id === task.id} onClick={() => setSelected(ids => ids.filter(item => item !== id))}>×</button></li>)}</ol> : null}
       </>}
-      {error && <p role="alert">{error}</p>}<div className="row"><button disabled={busy || loading || !snapshot || selected.length < 2 || !selectionValid}>{busy ? 'Сохраняю…' : 'Сохранить новые связи'}</button><button type="button" className="secondary" disabled={busy} onClick={onClose}>Закрыть</button></div>
+      {error && <p role="alert">{error}</p>}<div className="row"><button disabled={busy || loading || !snapshot || selected.length < 2 || !selectionValid}>{busy ? 'Сохраняю…' : 'Сохранить связи'}</button><button type="button" className="secondary" disabled={busy} onClick={onClose}>Закрыть</button></div>
     </form>
   </dialog>;
 }
@@ -909,7 +909,7 @@ function TagManager({ onChanged, user }) {
   const [remove, setRemove] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const reload = useCallback(async () => setItems(await api('/tags?scope=ASSIGNABLE')), []);
+  const reload = useCallback(async () => setItems(await api('/tags?scope=VISIBLE')), []);
   useEffect(() => { reload().catch(err => setError(err.message)); }, [reload]);
   async function refreshAfterTagChange(message) {
     const results = await Promise.allSettled([reload(), onChanged()]);
@@ -924,41 +924,25 @@ function TagManager({ onChanged, user }) {
   }
   return <section className="panel stack"><h1>Теги</h1><p>Создавайте свои теги. Переименовывать и удалять можно только принадлежащие вам теги.</p>
     <form className="row" onSubmit={submit}><label>{editing ? 'Новое название' : 'Название тега'}<input value={name} onChange={e => setName(e.target.value)} maxLength={50} required /></label><button disabled={busy}>{editing ? 'Сохранить' : 'Создать'}</button>{editing && <button type="button" className="secondary" onClick={() => {setEditing(null);setName('');}}>Отмена</button>}</form>
-    {error && <div className="row"><p role="alert">{error}</p><button type="button" className="secondary" disabled={busy} onClick={() => {setError(''); refreshAfterTagChange('Повторная загрузка.');}}>Обновить данные</button></div>}{items === null ? (error ? null : <p role="status">Загрузка…</p>) : items.length ? <ul className="record-list">{items.map(item => <li className="row" key={item.id}><span className="tag record-name">{item.name}</span>{isSystemTag(item) ? <SystemTagLabel tag={item}/> : !canManageTag(item,user) ? <small>Только просмотр</small> : <><button className="secondary" disabled={busy} onClick={() => {setEditing(item);setName(item.name);}}>Изменить</button><button className="danger-action" disabled={busy} onClick={() => setRemove(item)}>Удалить</button></>}</li>)}</ul> : <p>Тегов пока нет.</p>}
+    {error && <div className="row"><p role="alert">{error}</p><button type="button" className="secondary" disabled={busy} onClick={() => {setError(''); refreshAfterTagChange('Повторная загрузка.');}}>Обновить данные</button></div>}{items === null ? (error ? null : <p role="status">Загрузка…</p>) : items.length ? <ul className="record-list">{items.map(item => <li className="row" key={item.id}><span className="tag record-name">{item.name}</span>{isSystemTag(item) ? <SystemTagLabel tag={item}/> : !canManageTag(item,user) ? <small title="Этот тег принадлежит другому пользователю">Чужой · только просмотр</small> : <><button className="secondary" disabled={busy} onClick={() => {setEditing(item);setName(item.name);}}>Изменить</button><button className="danger-action" disabled={busy} onClick={() => setRemove(item)}>Удалить</button></>}</li>)}</ul> : <p>Тегов пока нет.</p>}
     {remove && <ConfirmDialog title="Удаление тега" message={'Удалить тег «' + remove.name + '» из справочника?'} onClose={() => setRemove(null)} onConfirm={async () => { await api('/tags/' + remove.id, 'DELETE'); setError(''); await refreshAfterTagChange('Тег удалён.'); }} />}
   </section>;
 }
 
-function downloadImportExample(format, admin) {
-  const example = {...(admin ? {ownerUserId:1} : {}), name:'Подготовить отчёт', description:'Собрать результаты', priority:5, deadline:new Date(Date.now()+86400000).toISOString(), estimatedDurationMinutes:90};
+function downloadImportExample(format, admin, ownerId) {
+  const example = {...(admin ? {ownerUserId:ownerId} : {}), name:'Подготовить отчёт', description:'Собрать результаты', priority:5, deadline:new Date(Date.now()+86400000).toISOString(), estimatedDurationMinutes:90};
   const csv = Object.keys(example).join(',') + '\n' + Object.values(example).map(value => '"' + String(value).replaceAll('"','""') + '"').join(',') + '\n';
   const url = URL.createObjectURL(new Blob([format === 'csv' ? csv : JSON.stringify([example],null,2)], {type:format === 'csv' ? 'text/csv;charset=utf-8' : 'application/json'}));
   const link = document.createElement('a'); link.href=url; link.download='taskflow-example.'+format; link.click(); setTimeout(() => URL.revokeObjectURL(url),1000);
 }
-
-function ImportTasks({ onImported, compact = false, admin = false }) {
-  const [file,setFile] = useState(null);
-  const [busy,setBusy] = useState(false);
-  const [error,setError] = useState('');
-  const inputRef = useRef(null);
-  const dialogRef = useRef(null);
-  useEffect(() => { if (!file) return; const dialog=dialogRef.current; dialog.showModal(); return () => dialog.close(); }, [file]);
-  function select(event) {
-    const chosen=event.target.files?.[0]; event.target.value=''; if (!chosen) return;
-    setError('');
-    if (!/\.(csv|json)$/i.test(chosen.name)) { setError('Поддерживаются только файлы CSV и JSON.'); return; }
-    if (!chosen.size) {setError('Файл не должен быть пустым.');return;}
-    setFile(chosen);
-  }
-  async function submit() {
-    setBusy(true);setError('');
-    try {const data=new FormData();data.append('file',file);await api(admin ? '/admin/tasks/import' : '/tasks/import','POST',data);setFile(null);try {await onImported();} catch(err){setError('Импорт выполнен, но обновить список не удалось: '+err.message);}}
-    catch(err){setError(err.message);}finally{setBusy(false);}
-  }
-  return <div className={'import-control'+(compact?' compact':'')}><input ref={inputRef} type="file" accept=".csv,.json" onChange={select} hidden/><button type="button" className="secondary" disabled={busy} onClick={() => inputRef.current?.click()}>Загрузить CSV / JSON</button>
-    {!file && error && <p role="alert">{error}</p>}
-    {file && <dialog ref={dialogRef} className="panel link-dialog" aria-labelledby="import-title" onCancel={e=>{e.preventDefault();if(!busy)setFile(null);}}><div className="stack"><h2 id="import-title">Импорт задач</h2><p>Файл: <strong>{file.name}</strong></p><details className="import-format"><summary>Формат файла</summary><p>CSV: {admin ? 'ownerUserId, ' : ''}name, description, priority, deadline, estimatedDurationMinutes. JSON: массив объектов с этими полями. Даты — ISO 8601 с часовым поясом, длительность — целое число минут или пустое значение.</p>{admin && <p>ownerUserId — ID владельца из раздела «Пользователи».</p>}</details><div className="row"><button type="button" className="secondary" onClick={() => downloadImportExample('csv',admin)}>Пример CSV</button><button type="button" className="secondary" onClick={() => downloadImportExample('json',admin)}>Пример JSON</button></div>{error&&<p role="alert" className="import-error">{error}</p>}<div className="row"><button disabled={busy} onClick={submit}>{busy?'Загружаю…':'Импортировать'}</button><button className="secondary" disabled={busy} onClick={()=>setFile(null)}>Отмена</button></div></div></dialog>}
-  </div>;
+function ImportTasks({onImported,compact=false,admin=false,directory=[]}) {
+  const [open,setOpen]=useState(false),[file,setFile]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
+  const [ownerId,setOwnerId]=useState('');const inputRef=useRef(null),dialogRef=useRef(null);
+  useEffect(()=>{if(!open)return;const dialog=dialogRef.current;dialog.showModal();return()=>dialog.close();},[open]);
+  function close(){if(busy)return;setOpen(false);setFile(null);setError('');}
+  function select(e){const chosen=e.target.files?.[0];e.target.value='';if(!chosen)return;setError('');setFile(null);if(!/\.(csv|json)$/i.test(chosen.name)){setError('Поддерживаются только файлы CSV и JSON.');return;}if(!chosen.size){setError('Файл не должен быть пустым.');return;}setFile(chosen);}
+  async function submit(){if(!file||busy)return;setBusy(true);setError('');try{const data=new FormData();data.append('file',file);await api(admin?'/admin/tasks/import':'/tasks/import','POST',data);setFile(null);setOpen(false);try{await onImported();}catch(err){setError('Импорт выполнен, но обновить список не удалось: '+err.message);}}catch(err){setError(err.message);}finally{setBusy(false);}}
+  return <div className={'import-control'+(compact?' compact':'')}><button type="button" className="secondary" disabled={busy} onClick={()=>{setOpen(true);setError('');}}>Загрузить CSV / JSON</button>{!open&&error&&<p role="alert">{error}</p>}{open&&<dialog ref={dialogRef} className="panel link-dialog" aria-labelledby="import-title" onCancel={e=>{e.preventDefault();close();}}><div className="stack"><h2 id="import-title">Импорт задач</h2><input ref={inputRef} type="file" accept=".csv,.json" onChange={select} hidden/><div className="import-file-row"><button type="button" className="secondary" disabled={busy} onClick={()=>inputRef.current?.click()}>{file?'Заменить файл':'Выбрать файл'}</button><small>{file?.name||'Файл не выбран'}</small></div><details className="import-format"><summary>Формат и примеры</summary><p>CSV: {admin?'ownerUserId, ':''}name, description, priority, deadline, estimatedDurationMinutes. JSON: массив объектов. Даты — ISO 8601 с часовым поясом. Длительность — целое число минут или пустое значение.</p>{admin&&<label>Владелец в примере<select value={ownerId} onChange={e=>setOwnerId(e.target.value)}><option value="">Выберите пользователя</option>{(directory||[]).map(item=><option value={item.id} key={item.id}>{item.username}</option>)}</select></label>}<div className="row"><button type="button" className="secondary" disabled={admin&&!ownerId} onClick={()=>downloadImportExample('csv',admin,Number(ownerId))}>Пример CSV</button><button type="button" className="secondary" disabled={admin&&!ownerId} onClick={()=>downloadImportExample('json',admin,Number(ownerId))}>Пример JSON</button></div></details>{error&&<p role="alert" className="import-error">{error}</p>}<div className="row"><button disabled={busy||!file} onClick={submit}>{busy?'Загружаю…':'Импортировать'}</button><button className="secondary" disabled={busy} onClick={close}>Отмена</button></div></div></dialog>}</div>;
 }
 
 function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute, adminArea=false, initialAdminUserId='' }) {
@@ -1034,7 +1018,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute,
     if (serverSortFields.has(sort)) {
       params.set('sortBy', sort);
       params.set('direction', direction);
-      listLabel = hasFilters ? 'Фильтрация и сортировка' : 'Сортировка';
+      listLabel = 'Сортировка: ' + algorithms[sortAlgorithm];
     }
     const name = query.trim() ? query : '';
     if(adminArea){
@@ -1075,10 +1059,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute,
   const reloadTags = useCallback(async () => {
     const request = ++tagRequest.current;
     try {
-      const [assignable, visible] = await Promise.all([
-        api(adminArea?'/admin/tags':'/tags?scope=ASSIGNABLE'),
-        api(adminArea?'/admin/tags':'/tags?scope=VISIBLE'),
-      ]);
+      const [assignable, visible] = adminArea ? await api('/admin/tags').then(items=>[items,items]) : await Promise.all([api('/tags?scope=ASSIGNABLE'),api('/tags?scope=VISIBLE')]);
       if (request !== tagRequest.current) return;
       setAssignableTags(assignable);
       setVisibleTags([...visible].sort((a, b) => a.name.localeCompare(b.name, 'ru') || a.id - b.id));
@@ -1263,6 +1244,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute,
     const { status: nextStatus, ...baseValues } = values;
     let saved = editor.task;
     const creating = !saved;
+    const reopenFirst = Boolean(saved?.status==='completed' && nextStatus && nextStatus!=='completed');
     // Временный ID 0 используется только для проверки графа до создания задачи.
     const anchor = saved?.id ?? 0;
     const desiredEdges = relativeEdges(anchor, dependencies, successors, orderedBefore, orderedAfter);
@@ -1276,7 +1258,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute,
     }
     try {
       if (saved) {
-        if (Object.keys(baseValues).length) await updateTask(saved.id, baseValues,tasksBase);
+        if (Object.keys(baseValues).length || reopenFirst) await updateTask(saved.id, {...baseValues,...(reopenFirst?{status:nextStatus}:{})},tasksBase);
       } else {
         saved = await api(tasksBase, 'POST', adminArea?{...baseValues,ownerUserId:ownerId}:baseValues);
         if (!Number.isSafeInteger(saved?.id) || saved.id < 1) throw new Error('Сервер не вернул идентификатор созданной задачи.');
@@ -1316,7 +1298,8 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute,
       await attempt((role === null ? 'Удаление участника ' : 'Изменение роли участника ') + (member?.username || id), () => role === null ? api(base + '/members/' + id, 'DELETE') : api(base + '/members/' + id, 'PATCH', { role }));
     }
     for (const member of newMembers) await attempt('Добавление участника ' + (member.username || member.userId), () => api(base + '/members', 'POST', { userId: member.userId, role: member.role }));
-    if (nextStatus && nextStatus !== saved.status) {
+    if (reopenFirst) setStatusFeedback({id:saved.id,message:'Статус сохранён.',success:true});
+    else if (nextStatus && nextStatus !== saved.status) {
       if (nextStatus === 'completed' && !links.ok) problems.push('Статус не изменён: сначала проверьте несохранённые связи.');
       else {
         const result = await attempt('Изменение статуса', () => updateTask(saved.id, { status: nextStatus },tasksBase));
@@ -1336,7 +1319,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute,
   const filterAssignableTags = visibleTags.filter(tag => assignableIds.has(tag.id));
   const filterSharedTags = visibleTags.filter(tag => !assignableIds.has(tag.id));
   return <main className="workspace stack">
-    <header className="row heading"><strong>Taskflow</strong><span>{user.username}</span><button className="secondary" onClick={onLogout}>Выйти</button></header>
+    <header className="row heading"><strong>Taskflow</strong><span>{user.username}{adminArea?' · Администратор':''}</span><button className="secondary" onClick={onLogout}>Выйти</button></header>
     {adminArea ? <AdminNavigation tab="adminTasks" onTabChange={onTabChange}/> : (allTasks.length > 0 || tab !== 'tasks' || user.role === 'ADMIN') && <nav aria-label="Разделы" className="row">{Object.entries({ tasks: 'Задачи', plan: 'Рекомендуемый порядок', top: 'Высший приоритет', stats: 'Статистика', tags: 'Теги' }).map(([key, title]) =>
       <button key={key} aria-pressed={tab === key} className={tab === key ? '' : 'secondary'} onClick={() => onTabChange(key)}>{title}</button>)}{user.role==='ADMIN' && <button className="secondary" onClick={()=>onTabChange('admin')}>Администрирование</button>}</nav>}
     {adminArea&&directoryError&&<div className="row"><p role="alert">{directoryError}</p><button type="button" className="secondary" onClick={()=>setDirectoryRevision(n=>n+1)}>Загрузить пользователей</button></div>}
@@ -1366,12 +1349,12 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute,
       {!listReady ? (listLoadError || error ? <section className="panel stack"><p role="alert">{listLoadError || error}</p><button className="secondary" onClick={() => load().catch(() => {})}>Повторить загрузку</button></section> : <p role="status">Загружаю задачи…</p>) : !allTasks.length && !listLoadError ? <section className="panel empty-tasks">
         <svg className="empty-icon" viewBox="0 0 80 80" aria-hidden="true"><rect x="16" y="12" width="48" height="60" rx="8" fill="none" stroke="currentColor" strokeWidth="3"/><rect x="29" y="7" width="22" height="12" rx="4" fill="currentColor"/><path d="M25 33h6m6 0h18M25 45h6m6 0h18M25 57h6m6 0h18" stroke="currentColor" strokeWidth="3" strokeLinecap="round"/><circle cx="63" cy="62" r="12" fill="currentColor"/><path d="M57 62h12m-6-6v12" stroke="white" strokeWidth="2"/></svg>
         <h1>{adminArea?'В системе пока нет задач':'У вас пока нет задач'}</h1><p>Создайте задачу или загрузите задачи из файла.</p>
-        <div className="row empty-actions"><button disabled={reopeningSavedTask || (adminArea && !directory)} onClick={() => setEditor({ task: null })}>+ Добавить задачу</button><ImportTasks admin={adminArea} onImported={refreshImported} /></div>
+        <div className="row empty-actions"><button disabled={reopeningSavedTask || (adminArea && !directory)} onClick={() => setEditor({ task: null })}>+ Добавить задачу</button><ImportTasks admin={adminArea} directory={directory} onImported={refreshImported} /></div>
       </section> : <section className="panel task-tools" aria-labelledby="tasks-heading">
         <div className="row heading task-tools-header">
           <h1 id="tasks-heading">{adminArea?'Все задачи':'Задачи'}</h1>
           <div className="row task-tools-actions">
-            <ImportTasks admin={adminArea} onImported={refreshImported} compact />
+            <ImportTasks admin={adminArea} directory={directory} onImported={refreshImported} compact />
             <button type="button" disabled={reopeningSavedTask || (adminArea && !directory)} onClick={() => setEditor({ task: null })}>+ Новая задача</button>
           </div>
         </div>
@@ -1439,9 +1422,9 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute,
         </div>
           </div>
         </section>
-        {adminUserId != null && (Number.isFinite(timings?.list) || Number.isFinite(timings?.search)) && <div className="row">
+        {adminUserId != null && Number.isFinite(timings?.list) && <div className="row">
           <ExecutionTime label={timings.listLabel} value={timings.list} />
-          <ExecutionTime label="Поиск по названию (КМП)" value={timings.search} />
+          
         </div>}
       </section>}
       {editor && <TaskForm key={editor.task?.id || 'new'} task={editor.task} adminCreate={adminArea} initialOwnerId={adminFilter?Number(adminFilter):user.id} tags={assignableTags} directory={directory} user={user} allTasks={allTasks} onSave={save} onCancel={() => setEditor(null)} />}
@@ -1463,12 +1446,12 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute,
             <TaskStatusPicker task={task} onChange={changeTaskStatus} disabled={busy || statusChanging !== null || checkingPermission !== null} readOnly={user.role !== 'ADMIN' && role === 'viewer'}/>
             <span className="task-role">Приоритет {task.priority}</span><DurationLabel task={task}/>
             <span>{task.deadline ? 'Срок: ' + new Date(task.deadline).toLocaleString('ru-RU') : 'Без срока'}</span>
+            {task.memberCount>1&&<MembersDisclosure task={task} revision={dataRevision}/>}
             {statusFeedback?.id === task.id && <p role={statusFeedback.error ? 'alert' : 'status'} className="status-feedback">
               {statusFeedback.message}
             </p>}
           </div>
 
-          {task.memberCount>1&&<MembersDisclosure task={task} revision={dataRevision}/>}
           {task.tags.length > 0 && <div className="row task-card-tags">{task.tags.map(tag => <span className="tag" key={tag.id}>{tag.name}</span>)}</div>}
           <TaskDescription taskId={task.id} revision={dataRevision}>
             {(user.role === 'ADMIN' || role !== 'viewer') && <><button type="button" className="secondary link-action" disabled={busy || checkingPermission !== null}
@@ -1517,7 +1500,7 @@ function AdminUsers({user,onTabChange}) {
     {create&&<form className="box stack" onSubmit={submit}><div className="admin-fields"><label>Логин<input name="username" maxLength={50} required autoComplete="off"/></label><label>Пароль<input name="password" type="password" minLength={8} maxLength={32} required autoComplete="new-password"/></label></div><small>8–32 символа: английские буквы обоих регистров, цифра и спецсимвол; без пробелов.</small>{error&&<p role="alert">{error}</p>}<div className="row"><button disabled={busy}>{busy?'Создаю…':'Создать'}</button></div></form>}
     <input type="search" maxLength={50} aria-label="Поиск пользователей" placeholder="Поиск по логину" value={search} onChange={e=>setSearch(e.target.value)}/>
     {resource.data===null?<ResourceStatus resource={resource}/>:<><small>Найдено: {rows.length} из {resource.data.length}</small><div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Логин</th><th>ID</th><th>Роль</th><th>Действия</th></tr></thead><tbody>{rows.map(item=><tr key={item.id}><td><strong>{item.username}</strong>{item.id===user.id&&<small> · Вы</small>}</td><td>{item.id}</td><td>{item.role==='ADMIN'?'Администратор':'Пользователь'}</td><td><div className="row"><button type="button" className="secondary" onClick={()=>onTabChange('adminTasks',item.id)}>Задачи</button><button type="button" className="danger-action" disabled={item.id===user.id} title={item.id===user.id?'Нельзя удалить текущий аккаунт из интерфейса':undefined} onClick={()=>setRemove(item)}>Удалить</button></div></td></tr>)}</tbody></table></div>{!rows.length&&<p>Пользователи не найдены.</p>}</>}
-    {remove&&<ConfirmDialog title="Удаление пользователя" message={'Удалить аккаунт «'+remove.username+'»? Это может удалить его задачи, теги и участие в совместных задачах. Действие необратимо.'} onClose={()=>setRemove(null)} onConfirm={async()=>{await api('/admin/users/'+remove.id,'DELETE');resource.refresh();}}/>}
+    {remove&&<ConfirmDialog title="Удаление пользователя" message={'Удалить аккаунт «'+remove.username+'»? Личные теги и данные аккаунта будут удалены. Если у пользователя есть задачи или участие в чужих задачах, сервер может запретить удаление. Действие необратимо.'} onClose={()=>setRemove(null)} onConfirm={async()=>{try{await api('/admin/users/'+remove.id,'DELETE');resource.refresh();}catch(err){if(err.status===409)throw new Error('Пользователь связан с задачами. Сначала удалите принадлежащие ему тестовые задачи или снимите участие.');throw err;}}}/>}
   </div>;
 }
 

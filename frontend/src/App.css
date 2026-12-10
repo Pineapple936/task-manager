@@ -617,3 +617,23 @@ button.member-count {min-height:29px;font-size:.8rem;padding:3px 8px;gap:5px;bor
 .task-form-dialog .member-edit-row select {width:auto;flex:0 1 125px;min-height:34px;padding:4px 6px;font-size:.83rem;}
 .task-form-dialog button.icon-action,button.icon-action {min-height:32px;padding:0;}
 @media(max-width:400px){.task-form-dialog .member-edit-row{flex-wrap:wrap;}.task-form-dialog .member-edit-row strong{flex:1 1 95px;}}
+
+button.help-icon {min-height:22px;line-height:1;}
+.help-tip .help-bubble {text-align:left;}
+.task-form-dialog .task-form-body {gap:10px;}
+.task-form-dialog textarea {min-height:84px;}
+.task-form-dialog .dependency-grid input[type=search] {min-height:36px;padding:6px 8px;font-size:.83rem;}
+.dependency-grid .dependency-order-toggle {line-height:1.25;}
+.compact-chain-list li {padding:5px 7px;gap:5px;}
+.compact-chain-list button {min-width:29px;min-height:29px;padding:2px 6px;}
+.chain-dialog .chain-selection-heading strong {font-size:.92rem;}
+.chain-dialog .chain-selection-heading button {min-height:32px;padding:5px 8px;font-size:.8rem;}
+.import-file-row {display:flex;align-items:center;gap:9px;flex-wrap:wrap;}
+.import-file-row small {flex:1;overflow-wrap:anywhere;}
+.import-format {background:#fffafd;padding:9px;border:1px solid #efdfeb;border-radius:9px;}
+.import-format summary {cursor:pointer;font-weight:600;color:#652143;}
+.import-format[open]>*:not(summary) {margin-top:9px;}
+button:disabled {cursor:not-allowed;}
+
+.task-card-meta .members-disclosure {display:contents;}
+.task-card-meta .members-disclosure-body {flex:1 0 100%;max-width:100%;}
