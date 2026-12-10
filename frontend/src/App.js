@@ -41,6 +41,17 @@ async function fetchTaskList(path, signal) {
   return { tasks: response.result, executionTimeMs: response.executionTimeMs };
 }
 
+// PUT задачи требует полный объект, включая поля, которые пользователь не менял.
+function taskUpdatePayload(current, changes = {}) {
+  const task = {...current, ...changes};
+  return {name:task.name, description:task.description ?? null, priority:task.priority,
+    status:task.status, deadline:task.deadline ?? null, estimatedDurationMinutes:task.estimatedDurationMinutes ?? null};
+}
+async function updateTask(id, changes, base = '/tasks') {
+  const current = await api(base + '/' + id);
+  await api(base + '/' + id, 'PUT', taskUpdatePayload(current, changes));
+}
+
 const workspacePaths = {
   tasks: '/app/tasks',
   plan: '/app/recommended',
@@ -449,7 +460,7 @@ function TaskForm({ task, onSave, onCancel, tags = [], directory, user, allTasks
     values.priority = Number(form.get('priority'));
     values.deadline = task && form.get('deadline') === localDateTime(task.deadline) ? task.deadline : form.get('deadline') ? new Date(form.get('deadline')).toISOString() : null;
     values.status = form.get('status');
-    // Передаём только изменённые поля, чтобы сохранить остальные правки коллег.
+    // Сравниваем с исходной формой; перед PUT объединяем изменения с актуальным ответом сервера.
     const changes = task
       ? Object.fromEntries(Object.entries(values).filter(([key, value]) => value !== task[key]))
       : values;
@@ -1129,7 +1140,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
       setTaskRoles(current => ({...current, [task.id]: role}));
       if (user.role !== 'ADMIN' && !['owner', 'editor'].includes(role)) throw new Error('Изменять статус может только владелец или редактор задачи.');
       // Сервер проверяет, можно ли завершить задачу с её текущими зависимостями.
-      await api('/tasks/' + task.id, 'PATCH', {status: nextStatus});
+      await updateTask(task.id, {status: nextStatus});
       const update = item => ({...item, status: item.id === task.id ? nextStatus : item.status,
         dependencies: (item.dependencies || []).map(dep => dep.id === task.id ? {...dep,status:nextStatus} : dep)});
       setTasks(rows => rows.map(update)); setAllTasks(rows => rows.map(update));
@@ -1259,7 +1270,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
     }
     try {
       if (saved) {
-        if (Object.keys(baseValues).length) await api('/tasks/' + saved.id, 'PATCH', baseValues);
+        if (Object.keys(baseValues).length) await updateTask(saved.id, baseValues);
       } else {
         saved = await api('/tasks', 'POST', baseValues);
         if (!Number.isSafeInteger(saved?.id) || saved.id < 1) throw new Error('Сервер не вернул идентификатор созданной задачи.');
@@ -1302,7 +1313,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
     if (nextStatus && nextStatus !== saved.status) {
       if (nextStatus === 'completed' && !links.ok) problems.push('Статус не изменён: сначала проверьте несохранённые связи.');
       else {
-        const result = await attempt('Изменение статуса', () => api(base, 'PATCH', { status: nextStatus }));
+        const result = await attempt('Изменение статуса', () => updateTask(saved.id, { status: nextStatus }));
         if (result.ok) setStatusFeedback({ id: saved.id, message: 'Статус сохранён.', success: true });
       }
     }
