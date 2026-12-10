@@ -16,6 +16,7 @@ import com.team.task_manager.service.task.entity.sort.SortAlgorithm;
 import com.team.task_manager.service.task.entity.sort.TopNAlgorithm;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import jakarta.validation.constraints.Pattern;
 import java.util.List;
@@ -62,11 +63,10 @@ public class AdminTaskController {
     @GetMapping
     public AlgorithmResponse<List<TaskListItemResponse>> findAll(
             @RequestParam(required = false)
-            @Min(
+            List<@NotNull(message = "Идентификатор пользователя обязателен") @Min(
                     value = 1,
                     message = "Идентификатор пользователя должен быть положительным"
-            )
-            Long userId,
+            ) Long> userIds,
             @RequestParam(required = false)
             @Size(
                     max = 255,
@@ -86,7 +86,7 @@ public class AdminTaskController {
             AuthenticatedUser user
     ) {
         var result = taskService.findAll(
-                user.id(), userId, taskMapper.toFilterCriteria(request, query), request.sortBy(),
+                user.id(), userIds, taskMapper.toFilterCriteria(request, query), request.sortBy(),
                 request.direction(), algorithm
         );
         var members = taskMemberService.findAllByTaskIds(

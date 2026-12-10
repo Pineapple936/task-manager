@@ -84,14 +84,14 @@ public class TaskService {
     @Transactional(readOnly = true)
     public AlgorithmResult<List<TaskDto>> findAll(
             Long currentUserId,
-            Long userId,
+            List<Long> userIds,
             TaskFilterCriteria filterCriteria,
             TaskSortField sortField,
             SortDirection sortDirection,
             SortAlgorithm sortAlgorithm
     ) {
         UserDto user = userService.findById(currentUserId);
-        List<TaskDto> tasks = findAvailableTasks(user, userId);
+        List<TaskDto> tasks = findAvailableTasks(user, userIds);
         List<TaskDto> filteredTasks = taskFilter.filter(tasks, filterCriteria);
         if (sortField == null) {
             return new AlgorithmResult<>(
@@ -109,12 +109,14 @@ public class TaskService {
 
     private List<TaskDto> findAvailableTasks(
             UserDto user,
-            Long userId
+            List<Long> userIds
     ) {
-        Long participantUserId = user.role() == UserRole.ADMIN ? userId : user.id();
-        return participantUserId == null
+        if (user.role() != UserRole.ADMIN) {
+            return taskRepository.findAllByUserId(user.id());
+        }
+        return userIds == null || userIds.isEmpty()
                 ? taskRepository.findAll()
-                : taskRepository.findAllByUserId(participantUserId);
+                : taskRepository.findAllByUserIds(userIds);
     }
 
     private List<TaskDto> filterAndSort(
@@ -359,7 +361,10 @@ public class TaskService {
             TopNAlgorithm algorithmType
     ) {
         UserDto user = userService.findById(currentUserId);
-        List<TaskDto> tasks = findAvailableTasks(user, userId == null ? user.id() : userId);
+        Long participantUserId = user.role() == UserRole.ADMIN && userId != null
+                ? userId
+                : user.id();
+        List<TaskDto> tasks = taskRepository.findAllByUserId(participantUserId);
         TopNAlgorithm algorithm = user.role() == UserRole.ADMIN
                 ? algorithmType
                 : algorithmSettingsService.find()

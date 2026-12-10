@@ -137,7 +137,7 @@ class AdminTaskControllerTest {
             mvc.perform(
                     get(url).session(adminSession)
                             .param(
-                                    "userId", owner.id()
+                                    "userIds", owner.id()
                                             .toString()
                             )
             )
@@ -239,7 +239,7 @@ class AdminTaskControllerTest {
         mvc.perform(
                 get("/admin/tasks").param("query", query)
                         .param(
-                                "userId", owner.id()
+                                "userIds", owner.id()
                                         .toString()
                         )
                         .session(adminSession)
@@ -316,7 +316,7 @@ class AdminTaskControllerTest {
                 .andExpect(jsonPath("$.estimatedDurationMinutes").value(90));
         mvc.perform(
                 get("/admin/tasks").param(
-                        "userId", owner.id()
+                        "userIds", owner.id()
                                 .toString()
                 )
                         .session(adminSession)
@@ -544,19 +544,20 @@ class AdminTaskControllerTest {
         TaskDto first = createTask(owner, "Alpha", 2, "2026-12-10T12:00:00Z");
         TaskDto second = createTask(owner, "Beta", 9, "2026-12-11T12:00:00Z");
         TaskDto shared = createTask(otherOwner, "Gamma", 5, null);
+        createTask(admin, "Не входит в выборку участников", 1, null);
         members.add(shared.id(), owner.id(), TaskMemberRole.viewer);
         members.add(second.id(), otherOwner.id(), TaskMemberRole.editor);
 
         mvc.perform(get("/admin/tasks").session(adminSession))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result.length()").value(3))
+                .andExpect(jsonPath("$.result.length()").value(4))
                 .andExpect(jsonPath("$").value(org.hamcrest.Matchers.hasKey("executionTimeMs")))
                 .andExpect(jsonPath("$.executionTimeMs").value(nullValue()));
         for (String algorithm : List.of("MERGE", "QUICK", "INSERTION")) {
             mvc.perform(
                     get("/admin/tasks").session(adminSession)
                             .param(
-                                    "userId", owner.id()
+                                    "userIds", owner.id()
                                             .toString()
                             )
                             .param("sortBy", "PRIORITY")
@@ -577,7 +578,7 @@ class AdminTaskControllerTest {
         mvc.perform(
                 get("/admin/tasks").session(adminSession)
                         .param(
-                                "userId", otherOwner.id()
+                                "userIds", otherOwner.id()
                                         .toString()
                         )
                         .param("sortBy", "NAME")
@@ -596,6 +597,23 @@ class AdminTaskControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.result.length()").value(1))
                 .andExpect(jsonPath("$.result[0].id").value(second.id()));
+        for (String query : List.of(
+                "userIds=" + owner.id() + "," + otherOwner.id() + "," + owner.id(),
+                "userIds=" + owner.id() + "&userIds=" + otherOwner.id()
+        )) {
+            mvc.perform(get("/admin/tasks?" + query).session(adminSession))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.result.length()").value(3))
+                    .andExpect(jsonPath("$.result[0].id").value(first.id()))
+                    .andExpect(jsonPath("$.result[1].id").value(second.id()))
+                    .andExpect(jsonPath("$.result[2].id").value(shared.id()));
+        }
+        mvc.perform(
+                get("/admin/tasks").session(adminSession)
+                        .param("userIds", "")
+        )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.length()").value(4));
         mvc.perform(
                 get("/admin/tasks").session(adminSession)
                         .param("status", "started")
@@ -604,7 +622,7 @@ class AdminTaskControllerTest {
                 .andExpect(jsonPath("$.result").isEmpty());
         mvc.perform(
                 get("/admin/tasks").session(adminSession)
-                        .param("userId", "999999999")
+                        .param("userIds", "999999999")
         )
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.result").isEmpty());
@@ -648,7 +666,7 @@ class AdminTaskControllerTest {
                 get("/admin/tasks").session(adminSession)
                         .param("query", "отчёт")
                         .param(
-                                "userId", owner.id()
+                                "userIds", owner.id()
                                         .toString()
                         )
         )
@@ -673,7 +691,7 @@ class AdminTaskControllerTest {
         mvc.perform(
                 get("/admin/tasks").session(adminSession)
                         .param("query", "отчёт")
-                        .param("userId", "999999999")
+                        .param("userIds", "999999999")
         )
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.result").isEmpty());
@@ -838,7 +856,7 @@ class AdminTaskControllerTest {
         mvc.perform(
                 get("/admin/tasks").session(adminSession)
                         .param(
-                                "userId", admin.id()
+                                "userIds", admin.id()
                                         .toString()
                         )
                         .param("sortBy", "PRIORITY")
@@ -1425,7 +1443,7 @@ class AdminTaskControllerTest {
         mvc.perform(
                 get("/admin/tasks").param("tagIds", tagId.toString())
                         .param(
-                                "userId", owner.id()
+                                "userIds", owner.id()
                                         .toString()
                         )
                         .session(adminSession)
@@ -1649,8 +1667,9 @@ class AdminTaskControllerTest {
                 .andExpect(jsonPath("$.sortAlgorithm").value("MERGE"))
                 .andExpect(jsonPath("$.topNAlgorithm").value("BST"));
         for (String query : List.of(
-                "userId=0", "priority=11", "priority=bad", "algorithm=UNKNOWN", "sortBy=UNKNOWN",
-                "direction=UNKNOWN", "status=UNKNOWN", "deadlineFrom=bad",
+                "userIds=0", "userIds=1,-1", "userIds=1,abc", "userIds=1,", "priority=11",
+                "priority=bad", "algorithm=UNKNOWN", "sortBy=UNKNOWN", "direction=UNKNOWN",
+                "status=UNKNOWN", "deadlineFrom=bad",
                 "deadlineFrom=2026-12-11T00:00:00Z&deadlineTo=2026-12-10T00:00:00Z"
         )) {
             mvc.perform(get("/admin/tasks?" + query).session(adminSession))

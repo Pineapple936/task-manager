@@ -317,10 +317,11 @@ paths:
       summary: Получить все задачи для администрирования
       description: |
         Доступно только ADMIN, участие в задачах не требуется.
-        Без userId возвращаются задачи всех пользователей, без дублей.
-        userId выбирает задачи, в которых пользователь участвует с любой ролью: owner, editor или viewer.
-        Для выбора своих задач администратор передаёт собственный userId.
-        Для отсутствующего пользователя возвращается пустой список.
+        Без userIds или при пустом списке возвращаются задачи всех пользователей, без дублей.
+        userIds выбирает задачи, в которых участвует хотя бы один из указанных пользователей
+        с любой ролью: owner, editor или viewer. Совместные задачи возвращаются один раз.
+        Для выбора своих задач администратор передаёт собственный ID в userIds.
+        Несуществующие ID не добавляют задач в результат; если все ID отсутствуют, список пуст.
         Необязательный query ищет единую подстроку названия через КМП без учёта регистра.
         Отсутствующий, пустой или пробельный query не ограничивает список.
         Поиск совмещается с остальными фильтрами и выбранной сортировкой.
@@ -331,7 +332,7 @@ paths:
         Без sortBy сортировка алгоритмом не выполняется, executionTimeMs равен null.
       operationId: getAdminTasks
       parameters:
-        - $ref: '#/components/parameters/UserIdFilter'
+        - $ref: '#/components/parameters/UserIdsFilter'
         - name: query
           in: query
           required: false
@@ -1357,15 +1358,20 @@ components:
         type: integer
         format: int64
         minimum: 1
-    UserIdFilter:
-      name: userId
+    UserIdsFilter:
+      name: userIds
       in: query
       required: false
-      description: Фильтр по участнику с любой ролью; без параметра возвращаются все задачи
+      description: ID участников с любой ролью через запятую; выбираются задачи любого из них. Без списка или при пустом списке возвращаются все задачи
+      style: form
+      explode: false
       schema:
-        type: integer
-        format: int64
-        minimum: 1
+        type: array
+        items:
+          type: integer
+          format: int64
+          minimum: 1
+      example: [1, 2, 3]
     StatusFilter:
       name: status
       in: query
@@ -1649,7 +1655,7 @@ components:
               nullable: true
               enum: [owner, editor, viewer, null]
               description: |
-                Роль авторизованного пользователя в задаче, а не пользователя из фильтра userId.
+                Роль авторизованного пользователя в задаче, а не выбранных фильтром участников.
                 null, если администратор не является участником задачи.
               example: editor
             memberCount:
