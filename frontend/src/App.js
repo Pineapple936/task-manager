@@ -991,6 +991,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute,
   const [statusChanging, setStatusChanging] = useState(null);
   const statusRequest = useRef(false);
   const [importNotice, setImportNotice] = useState('');
+  useEffect(() => { if (!importNotice) return; const timer = setTimeout(() => setImportNotice(''), 3500); return () => clearTimeout(timer); }, [importNotice]);
   const [taskRoles, setTaskRoles] = useState({});
   const [permissionFeedback, setPermissionFeedback] = useState(null);
   const [checkingPermission, setCheckingPermission] = useState(null);
