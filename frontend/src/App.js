@@ -274,6 +274,15 @@ function ExecutionTime({ label, value }) {
   return <p className="execution-time">{label} <strong>{milliseconds.format(value)} мс</strong></p>;
 }
 
+function formatDuration(minutes) {
+  if (!Number.isInteger(minutes) || minutes <= 0) return '';
+  const h = Math.floor(minutes / 60), m = minutes % 60;
+  return [h ? h + ' ч' : '', m ? m + ' мин' : ''].filter(Boolean).join(' ');
+}
+function DurationLabel({ task }) {
+  const duration = formatDuration(task.estimatedDurationMinutes);
+  return duration ? <span className="duration-chip" title="Предполагаемая длительность">◷ {duration}</span> : null;
+}
 function TaskStatus({ status }) {
   return <span className={`task-status task-status-${status}`}>{statuses[status]}</span>;
 }
@@ -459,6 +468,11 @@ function TaskForm({ task, onSave, onCancel, tags = [], directory, user, allTasks
     const values = { name, description: form.get('description') };
     values.priority = Number(form.get('priority'));
     values.deadline = task && form.get('deadline') === localDateTime(task.deadline) ? task.deadline : form.get('deadline') ? new Date(form.get('deadline')).toISOString() : null;
+    const hours = Number(form.get('durationHours') || 0);
+    const minutes = Number(form.get('durationMinutes') || 0);
+    const duration = hours * 60 + minutes;
+    if (!Number.isInteger(duration) || duration < 0 || duration > 2147483647) { setError('Укажите допустимую длительность.'); return; }
+    values.estimatedDurationMinutes = duration || null;
     values.status = form.get('status');
     // Сравниваем с исходной формой; перед PUT объединяем изменения с актуальным ответом сервера.
     const changes = task
@@ -482,6 +496,7 @@ function TaskForm({ task, onSave, onCancel, tags = [], directory, user, allTasks
         <label>Срок выполнения {(!task || task.deadline) && '*'}<input name="deadline" type="datetime-local" defaultValue={localDateTime(task?.deadline)} required={!task || Boolean(task.deadline)} /></label>
         <label>Статус<select name="status" defaultValue={task?.status || 'planned'}>{Object.entries(statuses).map(([key,title]) => <option key={key} value={key}>{title}</option>)}</select></label>
       </div>
+      <div className="duration-field"><span className="duration-label">Длительность <small>необязательно</small></span><div className="duration-inputs"><label>Часы<input name="durationHours" type="number" min="0" max="35791394" step="1" placeholder="0" defaultValue={task?.estimatedDurationMinutes ? Math.floor(task.estimatedDurationMinutes / 60) : ''}/></label><label>Минуты<input name="durationMinutes" type="number" min="0" max="59" step="1" placeholder="0" defaultValue={task?.estimatedDurationMinutes ? task.estimatedDurationMinutes % 60 : ''}/></label></div></div>
       <FormSection title="Совместное выполнение" count={(task?.members || []).filter(member => member.role !== 'owner' && memberChanges[member.userId] !== null).length + newMembers.filter(member => !adminCreate || member.userId !== ownerId).length}>
         <p>Добавьте участников, которые смогут работать над задачей или просматривать её.</p>
         {canManageMembers ? <>
@@ -550,7 +565,7 @@ function MemberPicker({ users, selectedIds = [], onAdd, busy, allowManualId = fa
 function TaskDetails({ task, onClose, onStatusChange, statusBusy, readOnly }) {
   return <section className="panel stack task-detail-page" aria-labelledby="task-details-title">
     <header className="row heading"><h1 id="task-details-title">{task.name}</h1><button type="button" className="secondary" onClick={onClose}>К списку задач</button></header>
-    <div className="row"><TaskStatusPicker task={task} onChange={onStatusChange} disabled={statusBusy} readOnly={readOnly}/><span className="task-role">Приоритет {task.priority}</span></div>
+    <div className="row"><TaskStatusPicker task={task} onChange={onStatusChange} disabled={statusBusy} readOnly={readOnly}/><span className="task-role">Приоритет {task.priority}</span><DurationLabel task={task}/></div>
     <dl className="detail-meta"><div><dt>Срок выполнения</dt><dd>{task.deadline ? new Date(task.deadline).toLocaleString('ru-RU') : 'Не указан'}</dd></div><div><dt>Дата создания</dt><dd>{task.createdAt ? new Date(task.createdAt).toLocaleString('ru-RU') : 'Не указана'}</dd></div></dl>
     <h2>Описание</h2><p className="note">{task.description || 'У задачи пока нет описания.'}</p>
     <h2>Предшествующие задачи</h2>{task.dependencies.length ? <ul className="record-list">{task.dependencies.map(dep => <li className="row" key={dep.id}><span className="record-name">{dep.name}</span><TaskStatus status={dep.status}/></li>)}</ul> : <p>Нет зависимостей.</p>}
@@ -622,7 +637,7 @@ function TaskRanking({ tasks, allTasks, showLinks = true, dataRevision }) {
       <span className="ranking-position" aria-hidden="true">{index + 1}</span>
       <div className="ranking-task">
         {showLinks ? <TaskLinkDisclosure task={task} allTasks={allTasks}><h2 className="task-name">{task.name}</h2></TaskLinkDisclosure> : <h2 className="task-name">{task.name}</h2>}
-        <div className="row"><span className="task-role">Приоритет {task.priority}</span></div>
+        <div className="row"><span className="task-role">Приоритет {task.priority}</span><DurationLabel task={task}/></div>
         <TaskDescription taskId={task.id} revision={dataRevision}/>
       </div>
     </li>)}
@@ -1452,7 +1467,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
           </TaskLinkDisclosure>
           <div className="row task-card-meta">
             <TaskStatusPicker task={task} onChange={changeTaskStatus} disabled={busy || statusChanging !== null || checkingPermission !== null} readOnly={user.role !== 'ADMIN' && role === 'viewer'}/>
-            <span className="task-role">Приоритет {task.priority}</span>
+            <span className="task-role">Приоритет {task.priority}</span><DurationLabel task={task}/>
             <span>{task.deadline ? 'Срок: ' + new Date(task.deadline).toLocaleString('ru-RU') : 'Без срока'}</span>
             {statusFeedback?.id === task.id && <p role={statusFeedback.error ? 'alert' : 'status'} className="status-feedback">
               {statusFeedback.message}
