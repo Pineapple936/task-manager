@@ -383,12 +383,24 @@ function DependencyGroup({ title, help, choices, selected, otherSelected, onChan
   </section>;
 }
 
-// В текущем API нет владельца тега. Для исходной базы используем ID и название
-// стандартных тегов из миграции 003; при появлении ownerUserId используем его.
-const defaultSystemTagNames = new Map([[1, 'Работа'], [2, 'Учёба'], [3, 'Личное'], [4, 'Важное']]);
+// Новый API возвращает ownerUserId. Старый API возвращал только id и name.
+const legacySystemTags = new Map([['1', 'Работа'], ['2', 'Учёба'], ['3', 'Личное'], ['4', 'Важное']]);
 function isSystemTag(tag) {
-  if (Object.prototype.hasOwnProperty.call(tag, 'ownerUserId')) return tag.ownerUserId === null;
-  return defaultSystemTagNames.get(tag.id) === tag.name;
+  return tag.ownerUserId === null || (tag.ownerUserId === undefined && legacySystemTags.get(String(tag.id)) === tag.name);
+}
+function canManageTag(tag, user) {
+  if (isSystemTag(tag) || user?.id == null) return false;
+  if (tag.ownerUserId !== undefined) return tag.ownerUserId !== null && String(tag.ownerUserId) === String(user.id);
+  return tag.legacyAssignable === true;
+}
+// Совместимость только для личного справочника: ASSIGNABLE содержит общие и свои теги.
+// Для VISIBLE сверяем принадлежность с ASSIGNABLE; чужие теги не становятся редактируемыми.
+async function loadPersonalTags(scope) {
+  const items = await api('/tags?scope=' + scope);
+  if (!items.length || !items.every(tag => tag.ownerUserId === undefined)) return items;
+  const assignable = scope === 'ASSIGNABLE' ? items : await api('/tags?scope=ASSIGNABLE');
+  const ids = new Set(assignable.filter(tag => !isSystemTag(tag) && tag.ownerUserId === undefined).map(tag => String(tag.id)));
+  return items.map(tag => ({ ...tag, legacyAssignable: !isSystemTag(tag) && ids.has(String(tag.id)) }));
 }
 
 function SystemTagLabel({ tag }) {
@@ -873,14 +885,14 @@ function ConfirmDialog({ title, message, onConfirm, onClose }) {
   </dialog>;
 }
 
-function TagManager({ onChanged }) {
+function TagManager({ onChanged, user }) {
   const [items, setItems] = useState(null);
   const [name, setName] = useState('');
   const [editing, setEditing] = useState(null);
   const [remove, setRemove] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const reload = useCallback(async () => setItems(await api('/tags?scope=ASSIGNABLE')), []);
+  const reload = useCallback(async () => setItems(await loadPersonalTags('VISIBLE')), []);
   useEffect(() => { reload().catch(err => setError(err.message)); }, [reload]);
   async function refreshAfterTagChange(message) {
     const results = await Promise.allSettled([reload(), onChanged()]);
@@ -895,7 +907,7 @@ function TagManager({ onChanged }) {
   }
   return <section className="panel stack"><h1>Теги</h1><p>Создавайте свои теги. Переименовывать и удалять можно только принадлежащие вам теги.</p>
     <form className="row" onSubmit={submit}><label>{editing ? 'Новое название' : 'Название тега'}<input value={name} onChange={e => setName(e.target.value)} maxLength={50} required /></label><button disabled={busy}>{editing ? 'Сохранить' : 'Создать'}</button>{editing && <button type="button" className="secondary" onClick={() => {setEditing(null);setName('');}}>Отмена</button>}</form>
-    {error && <div className="row"><p role="alert">{error}</p><button type="button" className="secondary" disabled={busy} onClick={() => {setError(''); refreshAfterTagChange('Повторная загрузка.');}}>Обновить данные</button></div>}{items === null ? (error ? null : <p role="status">Загрузка…</p>) : items.length ? <ul className="record-list">{items.map(item => <li className="row" key={item.id}><span className="tag record-name">{item.name}</span>{isSystemTag(item) ? <SystemTagLabel tag={item}/> : <><button className="secondary" disabled={busy} onClick={() => {setEditing(item);setName(item.name);}}>Изменить</button><button className="danger-action" disabled={busy} onClick={() => setRemove(item)}>Удалить</button></>}</li>)}</ul> : <p>Тегов пока нет.</p>}
+    {error && <div className="row"><p role="alert">{error}</p><button type="button" className="secondary" disabled={busy} onClick={() => {setError(''); refreshAfterTagChange('Повторная загрузка.');}}>Обновить данные</button></div>}{items === null ? (error ? null : <p role="status">Загрузка…</p>) : items.length ? <ul className="record-list">{items.map(item => <li className="row" key={item.id}><span className="record-name"><span className="tag">{item.name}</span></span>{isSystemTag(item) ? <SystemTagLabel tag={item}/> : !canManageTag(item,user) ? <small>Только просмотр</small> : <><button className="secondary" disabled={busy} onClick={() => {setEditing(item);setName(item.name);}}>Изменить</button><button className="danger-action" disabled={busy} onClick={() => setRemove(item)}>Удалить</button></>}</li>)}</ul> : <p>Тегов пока нет.</p>}
     {remove && <ConfirmDialog title="Удаление тега" message={'Удалить тег «' + remove.name + '» из справочника?'} onClose={() => setRemove(null)} onConfirm={async () => { await api('/tags/' + remove.id, 'DELETE'); setError(''); await refreshAfterTagChange('Тег удалён.'); }} />}
   </section>;
 }
@@ -1377,7 +1389,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
     {tagsError && tab === 'tasks' && !routeTaskId && <div className="row"><p role="alert">{tagsError}</p><button type="button" className="secondary" onClick={() => reloadTags().catch(() => {})}>Повторить загрузку тегов</button></div>}
     {statusFeedback && (tab !== 'tasks' || routeTaskId || !tasks.some(task => task.id === statusFeedback.id)) && <p className="status-feedback" role={statusFeedback.error ? 'alert' : 'status'}>{statusFeedback.message}</p>}
     {importNotice && <div className="row import-notice" role="status"><span>{importNotice}</span><button type="button" className="secondary" onClick={() => setImportNotice('')}>Закрыть</button></div>}
-    {routeTaskId ? (details ? <TaskDetails task={details} onClose={closeDetails} onStatusChange={changeTaskStatus} statusBusy={statusChanging !== null || busy} readOnly={user.role !== 'ADMIN' && !['owner','editor'].includes(details.members.find(member => member.userId === user.id)?.role)}/> : <section className="panel stack"><p role={detailError ? 'alert' : 'status'}>{detailError || 'Загружаю задачу…'}</p>{detailError && <button className="secondary" onClick={() => setDataRevision(n => n + 1)}>Повторить загрузку</button>}<button className="secondary" onClick={closeDetails}>К списку задач</button></section>) : tab === 'tags' ? <TagManager onChanged={() => refreshAfterMutation('Теги сохранены.', true, false)} /> : tab !== 'tasks' ? <Insights key={tab} tab={tab} adminUserId={adminUserId} allTasks={allTasks} listReady={listReady && !listLoading && !listLoadError} listError={listLoadError} dataRevision={dataRevision} onReloadList={() => latestLoad.current().catch(() => {})}/> : <>
+    {routeTaskId ? (details ? <TaskDetails task={details} onClose={closeDetails} onStatusChange={changeTaskStatus} statusBusy={statusChanging !== null || busy} readOnly={user.role !== 'ADMIN' && !['owner','editor'].includes(details.members.find(member => member.userId === user.id)?.role)}/> : <section className="panel stack"><p role={detailError ? 'alert' : 'status'}>{detailError || 'Загружаю задачу…'}</p>{detailError && <button className="secondary" onClick={() => setDataRevision(n => n + 1)}>Повторить загрузку</button>}<button className="secondary" onClick={closeDetails}>К списку задач</button></section>) : tab === 'tags' ? <TagManager user={user} onChanged={() => refreshAfterMutation('Теги сохранены.', true, false)} /> : tab !== 'tasks' ? <Insights key={tab} tab={tab} adminUserId={adminUserId} allTasks={allTasks} listReady={listReady && !listLoading && !listLoadError} listError={listLoadError} dataRevision={dataRevision} onReloadList={() => latestLoad.current().catch(() => {})}/> : <>
       {!listReady ? (listLoadError || error ? <section className="panel stack"><p role="alert">{listLoadError || error}</p><button className="secondary" onClick={() => load().catch(() => {})}>Повторить загрузку</button></section> : <p role="status">Загружаю задачи…</p>) : !allTasks.length && !listLoadError ? <section className="panel empty-tasks">
         <svg className="empty-icon" viewBox="0 0 80 80" aria-hidden="true"><rect x="16" y="12" width="48" height="60" rx="8" fill="none" stroke="currentColor" strokeWidth="3"/><rect x="29" y="7" width="22" height="12" rx="4" fill="currentColor"/><path d="M25 33h6m6 0h18M25 45h6m6 0h18M25 57h6m6 0h18" stroke="currentColor" strokeWidth="3" strokeLinecap="round"/><circle cx="63" cy="62" r="12" fill="currentColor"/><path d="M57 62h12m-6-6v12" stroke="white" strokeWidth="2"/></svg>
         <h1>У вас пока нет задач</h1><p>Создайте свою первую задачу или загрузите существующие задачи из файла, чтобы начать работу.</p>
