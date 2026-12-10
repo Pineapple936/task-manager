@@ -648,14 +648,14 @@ function TaskLinkDisclosure({ task, allTasks = [], children }) {
   </div>;
 }
 
-function TaskRanking({ tasks, allTasks, showLinks = true, dataRevision }) {
+function TaskRanking({ tasks, allTasks, showLinks = true, showOwner=false, dataRevision }) {
   if (!tasks.length) return <p className="insight-empty">Задач пока нет.</p>;
   return <ol className="ranking-list" role="list">
     {tasks.map((task, index) => <li key={task.id}>
       <span className="ranking-position" aria-hidden="true">{index + 1}</span>
       <div className="ranking-task">
         {showLinks ? <TaskLinkDisclosure task={task} allTasks={allTasks}><h2 className="task-name">{task.name}</h2></TaskLinkDisclosure> : <h2 className="task-name">{task.name}</h2>}
-        <div className="row"><span className="task-role">Приоритет {task.priority}</span><DurationLabel task={task}/></div>
+        <div className="row"><span className="task-role">Приоритет {task.priority}</span><DurationLabel task={task}/>{showOwner&&<small>Владелец: {task.owner?.username||'—'}</small>}</div>
         <TaskDescription taskId={task.id} revision={dataRevision}/>
       </div>
     </li>)}
@@ -1518,8 +1518,24 @@ function AdminStatistics(){
   return <div className="stack"><div className="row heading"><h1>Общая статистика</h1><button type="button" className="secondary" onClick={resource.refresh}>Обновить</button></div>{resource.data===null?<ResourceStatus resource={resource}/>:<><dl className="statistics-summary"><div><dt>Пользователи</dt><dd>{resource.data.users}</dd></div></dl><TaskStatistics data={resource.data.tasks}/></>}</div>;
 }
 
+function AdminAlgorithms(){
+  const resource=useAdminResource('/admin/settings/algorithms');
+  const [draft,setDraft]=useState(null),[busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState('');
+  useEffect(()=>{if(resource.data)setDraft(resource.data);},[resource.data]);
+  async function submit(e){e.preventDefault();if(!draft||busy)return;setBusy(true);setError('');setNotice('');try{await api('/admin/settings/algorithms','PUT',{sortAlgorithm:draft.sortAlgorithm,topNAlgorithm:draft.topNAlgorithm});setNotice('Настройки сохранены. Следующие запросы обычных пользователей используют выбранные алгоритмы.');resource.refresh();}catch(err){setError(err.message);}finally{setBusy(false);}}
+  return <div className="stack"><h1>Алгоритмы</h1><p>Общие настройки для обычных пользователей. Административные замеры используют отдельный выбор алгоритма.</p>{resource.data===null||!draft?<ResourceStatus resource={resource}/>:<form className="box stack" onSubmit={submit}><div className="admin-fields"><label>Сортировка задач<select value={draft.sortAlgorithm} onChange={e=>setDraft(old=>({...old,sortAlgorithm:e.target.value}))}>{['MERGE','QUICK','INSERTION'].map(key=><option value={key} key={key}>{algorithms[key]}</option>)}</select></label><label>Высший приоритет<select value={draft.topNAlgorithm} onChange={e=>setDraft(old=>({...old,topNAlgorithm:e.target.value}))}>{Object.entries(algorithms).map(([key,name])=><option value={key} key={key}>{name}</option>)}</select></label></div><div className="row"><button disabled={busy}>{busy?'Сохраняю…':'Сохранить настройки'}</button><button type="button" className="secondary" disabled={busy} onClick={()=>{setDraft(resource.data);setNotice('');setError('');}}>Сбросить изменения</button></div></form>}{notice&&<p role="status">{notice}</p>}{error&&<p role="alert">{error}</p>}</div>;
+}
+function AdminTop(){
+  const users=useAdminResource('/admin/users');
+  const [owner,setOwner]=useState(''),[algorithm,setAlgorithm]=useState('BST'),[count,setCount]=useState('5');
+  const [request,setRequest]=useState({owner:'',algorithm:'BST',count:5,revision:0});
+  const params=new URLSearchParams({n:String(request.count),algorithm:request.algorithm});if(request.owner)params.set('userId',request.owner);
+  const resource=useAdminResource('/admin/tasks/top-priority?'+params,request.revision);
+  return <div className="stack"><h1>Высший приоритет</h1><form className="box stack" onSubmit={e=>{e.preventDefault();setRequest(old=>({owner,algorithm,count:Number(count),revision:old.revision+1}));}}><div className="admin-fields"><label>Участник задачи<select value={owner} onChange={e=>setOwner(e.target.value)}><option value="">Все пользователи</option>{(users.data||[]).map(item=><option key={item.id} value={item.id}>{item.username}</option>)}</select></label><label>Алгоритм<select value={algorithm} onChange={e=>setAlgorithm(e.target.value)}>{Object.entries(algorithms).map(([key,name])=><option key={key} value={key}>{name}</option>)}</select></label><label>Количество задач<input type="number" min="1" max="2147483647" step="1" required value={count} onChange={e=>setCount(e.target.value)}/></label></div>{users.error&&<ResourceStatus resource={users}/>}<div className="row"><button>Рассчитать</button><HelpTip text="Выбор алгоритма в этом разделе не меняет общие настройки. Время измеряет сервер, без загрузки данных из БД."/></div></form>{resource.data===null?<ResourceStatus resource={resource}/>:<><div className="row"><ExecutionTime label={algorithms[request.algorithm]} value={resource.data.executionTimeMs}/><small>Найдено: {resource.data.result.length}</small></div><TaskRanking tasks={resource.data.result} allTasks={[]} showLinks={false} showOwner dataRevision={request.revision}/></>}</div>;
+}
+
 function AdminConsole({user,tab,onTabChange,onLogout}) {
-  return <main className="workspace stack admin-workspace"><header className="row heading"><strong>Taskflow</strong><span>{user.username} · Администратор</span><button className="secondary" onClick={onLogout}>Выйти</button></header><AdminNavigation tab={tab} onTabChange={onTabChange}/><section className="panel stack">{tab==='adminUsers'?<AdminUsers user={user} onTabChange={onTabChange}/>:tab==='adminTags'?<AdminTags/>:tab==='adminStats'?<AdminStatistics/>:<><h1>{tab==='admin'?'Администрирование':adminTitles[tab]}</h1>{tab==='admin'?<div className="admin-dashboard">{[['adminUsers','Аккаунты и доступ'],['adminTasks','Задачи всей системы'],['adminTop','Сравнение алгоритмов Top N'],['adminTags','Теги и их владельцы'],['adminStats','Показатели системы'],['adminAlgorithms','Общие настройки алгоритмов']].map(([key,description])=><button type="button" className="secondary admin-tile" key={key} onClick={()=>onTabChange(key)}><strong>{adminTitles[key]}</strong><small>{description}</small><span aria-hidden="true">→</span></button>)}</div>:<p>Раздел будет подключён следующим коммитом.</p>}</>}</section></main>;
+  return <main className="workspace stack admin-workspace"><header className="row heading"><strong>Taskflow</strong><span>{user.username} · Администратор</span><button className="secondary" onClick={onLogout}>Выйти</button></header><AdminNavigation tab={tab} onTabChange={onTabChange}/><section className="panel stack">{tab==='adminUsers'?<AdminUsers user={user} onTabChange={onTabChange}/>:tab==='adminTags'?<AdminTags/>:tab==='adminStats'?<AdminStatistics/>:tab==='adminAlgorithms'?<AdminAlgorithms/>:tab==='adminTop'?<AdminTop/>:<><h1>{tab==='admin'?'Администрирование':adminTitles[tab]}</h1>{tab==='admin'?<div className="admin-dashboard">{[['adminUsers','Аккаунты и доступ'],['adminTasks','Задачи всей системы'],['adminTop','Сравнение алгоритмов Top N'],['adminTags','Теги и их владельцы'],['adminStats','Показатели системы'],['adminAlgorithms','Общие настройки алгоритмов']].map(([key,description])=><button type="button" className="secondary admin-tile" key={key} onClick={()=>onTabChange(key)}><strong>{adminTitles[key]}</strong><small>{description}</small><span aria-hidden="true">→</span></button>)}</div>:null}</>}</section></main>;
 }
 
 export default function App() {
