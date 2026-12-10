@@ -28,6 +28,7 @@ public class UserSessionFilter extends OncePerRequestFilter {
         if (authentication != null
                 && authentication.getPrincipal() instanceof AuthenticatedUser user
                 && userRepository.findById(user.id())
+                        .filter(currentUser -> currentUser.role() == user.role())
                         .isEmpty()) {
             new SecurityContextLogoutHandler().logout(request, response, authentication);
         }

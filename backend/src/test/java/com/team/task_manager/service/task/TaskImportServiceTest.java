@@ -6,6 +6,7 @@ import com.team.task_manager.controller.error.exception.task.TaskImportException
 import static org.mockito.Mockito.*;
 
 import com.team.task_manager.repository.task.entity.TaskDto;
+import com.team.task_manager.repository.task.TaskRepository;
 import org.mockito.ArgumentCaptor;
 import com.team.task_manager.service.task.importer.CsvTaskImporter;
 import com.team.task_manager.service.task.importer.JsonTaskImporter;
@@ -27,6 +28,7 @@ import tools.jackson.databind.json.JsonMapper;
 class TaskImportServiceTest {
     private final TaskService taskService = mock(TaskService.class);
     private final UserService userService = mock(UserService.class);
+    private final TaskRepository taskRepository = mock(TaskRepository.class);
     private int successfulImports;
     private final TaskImportService importService = new TaskImportService(
             List.of(
@@ -38,7 +40,8 @@ class TaskImportServiceTest {
             ),
             new TaskImportValidator(),
             taskService,
-            userService
+            userService,
+            taskRepository
     );
 
     // Проверяет импорт JSON с оценкой длительности в минутах
@@ -546,6 +549,8 @@ class TaskImportServiceTest {
                         1,
                         null,
                         null,
+                        null,
+                        null,
                         null
                 )
         );
@@ -554,7 +559,8 @@ class TaskImportServiceTest {
                 List.of(json, csv),
                 new TaskImportValidator(),
                 taskService,
-                userService
+                userService,
+                taskRepository
         );
 
         service.importTasks(
@@ -590,7 +596,8 @@ class TaskImportServiceTest {
                         List.of(new CsvTaskImporter(), new CsvTaskImporter()),
                         new TaskImportValidator(),
                         taskService,
-                        userService
+                        userService,
+                        taskRepository
                 )
         );
     }

@@ -682,8 +682,6 @@ button.help-icon.secondary {width:24px;height:24px;min-width:24px;min-height:24p
 .recommendation-choices .record-name {flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .recommendation-choices .task-status {flex:none;white-space:nowrap;}
 @media(max-width:480px){.recommendation-choices .task-status {display:none;}}
-<<<<<<< Updated upstream
-=======
 
 /* Замеры только в административном интерфейсе. */
 .admin-measurements { border-top: 1px solid #ead5e1; padding-top: 12px; }
@@ -887,4 +885,3 @@ button.text-action span {display:inline-block;margin-left:3px;font-size:.9em;}
   .task-tools .task-tools-controls .sort-choices {gap:4px 12px;}
 }
 @media (max-width:360px) {.deadline-inputs,.task-tools .task-tools-controls .task-filter-grid.filter-pills {grid-template-columns:minmax(0,1fr);}}
->>>>>>> Stashed changes

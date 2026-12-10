@@ -3,6 +3,7 @@ package com.team.task_manager.service.user;
 import com.team.task_manager.repository.user.UserRepository;
 import com.team.task_manager.controller.error.exception.user.UserNotFoundException;
 import com.team.task_manager.repository.user.entity.UserDto;
+import com.team.task_manager.repository.user.entity.UserRole;
 import com.team.task_manager.service.security.auth.AuthService;
 import com.team.task_manager.service.security.auth.entity.CredentialsDto;
 import com.team.task_manager.service.algorithm.search.KMPMatcher;
@@ -40,6 +41,16 @@ public class UserService {
             CredentialsDto credentials
     ) {
         return authService.register(credentials);
+    }
+
+    @Transactional
+    public void updateRole(
+            Long userId,
+            UserRole role
+    ) {
+        if (!userRepository.updateRole(userId, role)) {
+            throw new UserNotFoundException(userId);
+        }
     }
 
     @Transactional

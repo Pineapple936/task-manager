@@ -10,6 +10,7 @@ import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVRecord;
@@ -59,11 +60,14 @@ public class CsvTaskImporter implements TaskImporter {
                 )
         )) {
             List<String> headers = parser.getHeaderNames();
-            boolean validHeaders = headers.size() == expectedHeaders.size()
-                    && headers.containsAll(expectedHeaders);
+            boolean validHeaders = headers.containsAll(expectedHeaders)
+                    && (headers.size() == expectedHeaders.size()
+                            || headers.size() == expectedHeaders.size() + 2
+                                    && headers.containsAll(List.of("taskKey", "dependencyKeys")));
             if (!validHeaders) {
                 throw new TaskImportException(
                         "CSV должен содержать заголовки " + String.join(",", expectedHeaders)
+                                + "; для импорта связей добавьте taskKey и dependencyKeys"
                 );
             }
             var records = parser.iterator();
@@ -135,7 +139,16 @@ public class CsvTaskImporter implements TaskImporter {
                         : DateTimeFormatter.ISO_OFFSET_DATE_TIME
                                 .format(OffsetDateTime.parse(deadline)),
                 estimatedDurationMinutes,
-                ownerUserId
+                ownerUserId,
+                record.isMapped("taskKey") && !record.get("taskKey")
+                        .isEmpty() ? record.get("taskKey") : null,
+                record.isMapped("dependencyKeys") && !record.get("dependencyKeys")
+                        .isEmpty()
+                                ? Arrays.asList(
+                                        record.get("dependencyKeys")
+                                                .split(";", -1)
+                                )
+                                : List.of()
         );
     }
 }
