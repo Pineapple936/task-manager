@@ -144,12 +144,6 @@ function relativeEdges(anchor, before, after, orderedBefore = false, orderedAfte
   return edges;
 }
 
-// Предварительная проверка использует тот же граф, что и сохранение.
-function dependencyChoiceAllowed(tasks, additions, removals = []) {
-  try { planDependencyChanges(tasks, additions, removals); return true; }
-  catch { return false; }
-}
-
 // При строгом порядке ищем допустимое место, не переставляя уже выбранные задачи.
 function insertDependencyChoice(ids, id, valid, ordered = false) {
   if (ids.includes(id)) return [...ids];
@@ -348,6 +342,11 @@ function Auth({ onLogin, register, onSwitch }) {
   </form></main>;
 }
 
+function HelpTip({ text }) {
+  const [open,setOpen] = useState(false);
+  return <span className="help-tip"><button type="button" className="help-icon" aria-label={text} aria-expanded={open} onClick={()=>setOpen(v=>!v)} onBlur={()=>setOpen(false)} onKeyDown={e=>{if(e.key==='Escape'){e.stopPropagation();setOpen(false);}}}>?</button><span className={'help-bubble'+(open?' is-open':'')} role="tooltip">{text}</span></span>;
+}
+
 function DependencyGroup({ title, help, choices, selected, otherSelected, onChange, ordered, onOrdered, canChoose }) {
   const [search, setSearch] = useState('');
   const names = new Map(choices.map(item => [item.id, item.name]));
@@ -365,20 +364,20 @@ function DependencyGroup({ title, help, choices, selected, otherSelected, onChan
     if (valid(next)) onChange(next);
   }
   return <section className="dependency-group stack">
-    <h3>{title} ({selected.length})</h3><p>{help}</p>
-    <label>Найти задачу<input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Название задачи"/></label>
+    <div className="dependency-heading"><h3>{title} <small>{selected.length}</small></h3><HelpTip text={help}/></div>
+    <input type="search" aria-label={'Поиск: '+title} value={search} onChange={event => setSearch(event.target.value)} placeholder="Найти задачу"/>
     {shown.length ? <div className="choice-list compact-choice-list" tabIndex={0} role="group" aria-label={title}>{shown.map(item => {
       const checked = selected.includes(item.id), opposite = otherSelected.includes(item.id), next = candidates.get(item.id);
-      const unavailable = !checked && (opposite || !next);
+      const unavailable = checked ? !valid(selected.filter(id=>id!==item.id)) : (opposite || !next);
       return <label className={'check-option' + (unavailable ? ' unavailable-choice' : '')} key={item.id}>
         <input type="checkbox" checked={checked} disabled={unavailable} onChange={event => onChange(event.target.checked ? next : selected.filter(id => id !== item.id))}/>
         <span className="record-name" title={item.name}>{item.name}</span>
-        {unavailable && <small>{opposite ? 'В другом направлении' : 'Создаст цикл'}</small>}
+        {unavailable && <small title={opposite ? 'Уже выбрана в другом направлении' : 'Недопустимая связь: возможен цикл или нет прав'}>{opposite ? 'Другое направление' : 'Недоступна'}</small>}
       </label>;
     })}</div> : <small>Нет задач по текущим условиям.</small>}
     {selected.length > 1 && <>
-      <label className="check-option dependency-order-toggle"><input type="checkbox" checked={ordered} disabled={!ordered && !orderOption} onChange={event => { if (event.target.checked && orderOption) onChange(orderOption); onOrdered(event.target.checked); }}/>Задать порядок внутри этой группы</label>
-      {ordered ? <><ol className="chain-list compact-chain-list">{selected.map((id,i) => <li className="row" key={id}><span className="record-name">{i+1}. {names.get(id) || 'Недоступная задача'}</span><button type="button" className="secondary" disabled={i === 0 || !valid(moved(i,-1))} aria-label="Переместить выше" onClick={() => move(i,-1)}>↑</button><button type="button" className="secondary" disabled={i === selected.length - 1 || !valid(moved(i,1))} aria-label="Переместить ниже" onClick={() => move(i,1)}>↓</button></li>)}</ol><p className="chain-preview compact-chain-preview">{selected.map(id => names.get(id) || 'Недоступная задача').join(' → ')}</p></> : <small>{orderOption ? 'Порядок между выбранными задачами не задаётся.' : 'Строгий порядок недоступен при текущих связях.'} Учитываются существующие зависимости.</small>}
+      <label className="check-option dependency-order-toggle"><input type="checkbox" checked={ordered} disabled={!ordered && !orderOption} onChange={event => { if (event.target.checked && orderOption) onChange(orderOption); onOrdered(event.target.checked); }}/>Строгий порядок</label>
+      {ordered ? <><ol className="chain-list compact-chain-list">{selected.map((id,i) => <li className="row" key={id}><span className="record-name">{i+1}. {names.get(id) || 'Недоступная задача'}</span><button type="button" className="secondary" disabled={i === 0 || !valid(moved(i,-1))} aria-label="Переместить выше" onClick={() => move(i,-1)}>↑</button><button type="button" className="secondary" disabled={i === selected.length - 1 || !valid(moved(i,1))} aria-label="Переместить ниже" onClick={() => move(i,1)}>↓</button></li>)}</ol></> : <small className="sr-only">{orderOption ? 'Порядок свободный.' : 'Строгий порядок недоступен.'}</small>}
     </>}
   </section>;
 }
@@ -420,8 +419,12 @@ function TaskForm({ task, onSave, onCancel, tags = [], directory, user, allTasks
   const dependencyChoices = [...new Map([...allTasks, ...(task?.dependencies || [])].map(item => [item.id, item])).values()].filter(item => item.id !== task?.id);
   const anchor = task?.id ?? 0;
   const dependencyGraph = [...allTasks, ...dependencyChoices.filter(item => !allTasks.some(t => t.id === item.id)), task || {id: anchor, dependencies: []}];
-  const validDependencies = (before, after, strictBefore, strictAfter) => dependencyChoiceAllowed(dependencyGraph,
-    relativeEdges(anchor, before, after, strictBefore, strictAfter), relativeRemovals(anchor, initialBefore, initialAfter, before, after));
+  const validDependencies = (before, after, strictBefore, strictAfter) => {
+    try {
+      const plan=planDependencyChanges(dependencyGraph,relativeEdges(anchor,before,after,strictBefore,strictAfter),relativeRemovals(anchor,initialBefore,initialAfter,before,after));
+      return user.role==='ADMIN' || [...plan.additions,...plan.removals].every(edge=>edge.taskId===anchor || ['owner','editor'].includes(allTasks.find(item=>item.id===edge.taskId)?.currentUserRole));
+    } catch { return false; }
+  };
   const dependenciesValid = validDependencies(dependencies, successors, orderedBefore, orderedAfter);
   useEffect(() => { if (!dependenciesValid && dependenciesSection.current) dependenciesSection.current.open = true; }, [dependenciesValid]);
   const [selectedTags, setSelectedTags] = useState((task?.tags || []).map(tag => tag.id));
@@ -520,11 +523,10 @@ function TaskForm({ task, onSave, onCancel, tags = [], directory, user, allTasks
         <label>Свой тег<input value={tagName} maxLength={50} onChange={event => setTagName(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); queueTag(); } }} /></label><button type="button" className="secondary" disabled={!tagName.trim() || busy} onClick={queueTag}>Добавить тег в задачу</button>
       </FormSection>
       <FormSection title="Связи с другими задачами" count={dependencies.length + successors.length} sectionRef={dependenciesSection}>
-        <p>Выберите, что выполнить до или после этой задачи. Порядок внутри каждой группы можно указать, только если он важен.</p>
+        <div className="dependency-intro"><span>До и после текущей задачи</span><HelpTip text="Выберите независимые задачи до и после текущей. Строгий порядок добавляет связи между выбранными задачами. Выключение режима не удаляет ранее сохранённые связи."/></div><div className="dependency-grid">
         <DependencyGroup title="Выполнить до этой задачи" help="Все выбранные задачи должны завершиться раньше текущей." choices={dependencyChoices} selected={dependencies} otherSelected={successors} onChange={ids => {setDependencies(ids); setError('');}} ordered={orderedBefore} onOrdered={setOrderedBefore} canChoose={(ids,strict) => validDependencies(ids, successors, strict, orderedAfter)}/>
         <DependencyGroup title="Выполнить после этой задачи" help="Выбранные задачи будут зависеть от текущей." choices={dependencyChoices} selected={successors} otherSelected={dependencies} onChange={ids => {setSuccessors(ids); setError('');}} ordered={orderedAfter} onOrdered={setOrderedAfter} canChoose={(ids,strict) => validDependencies(dependencies, ids, orderedBefore, strict)}/>
-        {!dependenciesValid && <p role="alert">Текущий выбор несовместим с сохранёнными связями. Уберите конфликтующую задачу.</p>}
-        <small>Строгий порядок добавляет зависимости между выбранными задачами. Выключение режима не удаляет их автоматически. Изменять связи можно только у задач, на которые у вас есть права.</small>
+        </div>{!dependenciesValid && <p role="alert">Измените конфликтующие связи.</p>}
       </FormSection>
 
       </fieldset>
@@ -768,10 +770,11 @@ function LinkDialog({ task, allTasks, onClose, onLinked, user }) {
   const validSelection = (ids, mode = linkMode) => {
     if (ids.length < 2) return true;
     const rest = ids.filter(id => id !== task.id);
-    if (mode === 'chain') {
-      try { planChain(ids, graph); return true; } catch { return false; }
-    }
-    return dependencyChoiceAllowed(graph, relativeEdges(task.id, mode === 'before' ? rest : [], mode === 'after' ? rest : []));
+    try {
+      const edges=mode==='chain'?planChain(ids,graph):relativeEdges(task.id,mode==='before'?rest:[],mode==='after'?rest:[]);
+      const plan=planDependencyChanges(graph,edges);
+      return user.role==='ADMIN'||plan.additions.every(edge=>edge.taskId===task.id||['owner','editor'].includes(currentTasks.find(item=>item.id===edge.taskId)?.currentUserRole));
+    } catch { return false; }
   };
   const selectionValid = validSelection(selected);
   const nextChoice = item => insertDependencyChoice(selected, item.id, ids => validSelection(ids), linkMode === 'chain');
@@ -832,36 +835,33 @@ function LinkDialog({ task, allTasks, onClose, onLinked, user }) {
   }
   return <dialog ref={dialog} className="panel link-dialog chain-dialog" aria-labelledby="link-title" onCancel={e => {e.preventDefault(); if (!busy) onClose();}}>
     <form className="stack" onSubmit={submit}>
-      <h2 id="link-title">Связи задачи</h2><p className="chain-current">Текущая задача: <strong>{currentTask.name}</strong></p>
+      <div className="dependency-heading"><h2 id="link-title">Связи задачи</h2><HelpTip text="До текущей — выбранные задачи выполняются раньше. После — позже. Цепочка задаёт строгий порядок. Сохранённые связи не дублируются; при смене режима несовместимый выбор снимается."/></div><p className="chain-current"><strong>{currentTask.name}</strong></p>
       {loading ? <p role="status">Загружаю актуальные связи…</p> : !snapshot ? <button type="button" className="secondary" onClick={() => setReload(n => n + 1)}>Повторить загрузку</button> : <>
-        <section className="chain-existing" aria-label="Сохранённые связи">
-          <h3>Уже связанные задачи</h3>
+        <details className="chain-existing" aria-label="Сохранённые связи">
+          <summary>Сохранённые связи ({existing.size})</summary>
           {!existing.size ? <p>Прямых связей пока нет.</p> : <>
             <div className="chain-existing-group"><strong>Выполнить до этой задачи</strong>{before.length ? <ul>{before.map(item => <li key={item.id}>{item.name} <span aria-hidden="true">→</span> {currentTask.name}</li>)}</ul> : <small>Нет предшествующих задач.</small>}</div>
             <div className="chain-existing-group"><strong>Выполнить после этой задачи</strong>{after.length ? <ul>{after.map(item => <li key={item.id}>{currentTask.name} <span aria-hidden="true">→</span> {item.name}</li>)}</ul> : <small>Нет последующих доступных задач.</small>}</div>
-            <small>Сохранённые связи отмечены галочкой и не добавляются повторно. Чтобы убрать связь, откройте «Изменить» у задачи, которая должна выполняться позже, и снимите галочку у предшествующей задачи.</small>
+            <HelpTip text="Чтобы убрать связь, откройте редактирование задачи и снимите галочку в нужном направлении."/>
           </>}
-        </section>
-        <h3>Добавить новые связи</h3>
+        </details>
         <div className="link-mode-options" role="group" aria-label="Как связать задачи">
           {[['before','До текущей'],['after','После текущей'],['chain','Строгая цепочка']].map(([value,label]) => <button key={value} type="button" disabled={busy} className={linkMode === value ? '' : 'secondary'} aria-pressed={linkMode === value} onClick={() => changeMode(value)}>{label}</button>)}
         </div>
-        <p>{linkMode === 'before' ? 'Все выбранные задачи должны быть выполнены до текущей. Их взаимный порядок не задаётся.' : linkMode === 'after' ? 'Сначала выполняется текущая задача. Остальные можно выполнять в любом допустимом порядке.' : 'Расставьте текущую и выбранные задачи по порядку. Каждая следующая будет зависеть от предыдущей.'} Существующие связи сохраняются. Недопустимые направления недоступны; при смене режима несовместимые пункты снимаются.</p>
-        <label>Найти задачу<input type="search" value={search} disabled={busy} onChange={e => setSearch(e.target.value)} placeholder="Название задачи" /></label>
+        <input type="search" aria-label="Найти задачу" value={search} disabled={busy} onChange={e => setSearch(e.target.value)} placeholder="Найти задачу"/>
         <div className="box stack chain-picker">
           <div className="row heading"><strong>Доступные задачи</strong><button type="button" className="secondary" disabled={busy || !addable.length} onClick={addAll}>{search.trim() ? 'Добавить найденные' : 'Добавить все новые'}</button></div>
           <div className="choice-list recommendation-choices compact-choice-list" tabIndex={0} role="group" aria-label="Доступные задачи">
             <label className="check-option chain-saved"><input type="checkbox" checked disabled/><span className="record-name">{currentTask.name}</span><small>Текущая</small></label>
             {choices.map(item => {
               const unavailable = !existing.has(item.id) && !selected.includes(item.id) && !candidates.get(item.id);
-              return <label key={item.id} className={'check-option' + (existing.has(item.id) ? ' chain-saved' : unavailable ? ' unavailable-choice' : '')}><input type="checkbox" checked={existing.has(item.id) || selected.includes(item.id)} disabled={busy || existing.has(item.id) || unavailable} onChange={e => {setSelected(e.target.checked ? candidates.get(item.id) : selected.filter(id => id !== item.id));setError('');}}/><span className="record-name" title={item.name}>{item.name}</span>{existing.has(item.id) ? <small>{beforeIds.has(item.id) ? 'Уже связана · до' : 'Уже связана · после'}</small> : unavailable ? <small>Создаст цикл</small> : <TaskStatus status={item.status}/>}</label>;
+              return <label key={item.id} className={'check-option' + (existing.has(item.id) ? ' chain-saved' : unavailable ? ' unavailable-choice' : '')}><input type="checkbox" checked={existing.has(item.id) || selected.includes(item.id)} disabled={busy || existing.has(item.id) || unavailable} onChange={e => {setSelected(e.target.checked ? candidates.get(item.id) : selected.filter(id => id !== item.id));setError('');}}/><span className="record-name" title={item.name}>{item.name}</span>{existing.has(item.id) ? <small>{beforeIds.has(item.id) ? 'Уже связана · до' : 'Уже связана · после'}</small> : unavailable ? <small title="Цикл или недостаточно прав">Недоступна</small> : <TaskStatus status={item.status}/>}</label>;
             })}
           </div>
           {!addable.length && <small>Нет новых задач для добавления по текущим условиям.</small>}
         </div>
         <div className="row heading"><strong>{linkMode === 'chain' ? 'Новая последовательность' : 'Выбрано новых задач'} ({linkMode === 'chain' ? selected.length : selected.length - 1})</strong><button type="button" className="secondary" disabled={busy || selected.length === 1} onClick={() => setSelected([task.id])}>Очистить выбор</button></div>
-        {linkMode === 'chain' ? <ol className="chain-list compact-chain-list">{selected.map((id,i) => <li className="row" key={id}><span className="record-name"><strong>{i + 1}.</strong> {byId.get(id)?.name || 'Недоступная задача'} {id === task.id && <small>(текущая)</small>}</span><button type="button" className="secondary" aria-label="Переместить выше" disabled={busy || i === 0 || !validSelection(moved(i,-1))} onClick={() => move(i,-1)}>↑</button><button type="button" className="secondary" aria-label="Переместить ниже" disabled={busy || i === selected.length - 1 || !validSelection(moved(i,1))} onClick={() => move(i,1)}>↓</button><button type="button" className="secondary" aria-label="Исключить задачу" disabled={busy || id === task.id} onClick={() => setSelected(ids => ids.filter(item => item !== id))}>×</button></li>)}</ol> : <ul className="chain-list compact-chain-list">{selected.filter(id => id !== task.id).map(id => <li className="row" key={id}><span className="record-name">{byId.get(id)?.name || 'Недоступная задача'}</span><button type="button" className="secondary" disabled={busy} aria-label="Исключить задачу" onClick={() => setSelected(ids => ids.filter(item => item !== id))}>×</button></li>)}</ul>}
-        {selected.length > 1 && <div className="chain-preview compact-chain-preview"><strong>{linkMode === 'chain' ? 'Будет добавлена цепочка:' : 'Будут добавлены независимые связи:'}</strong>{linkMode === 'chain' ? <p>{selected.map(id => byId.get(id)?.name || 'Недоступная задача').join(' → ')}</p> : <ul>{selected.filter(id => id !== task.id).map(id => <li key={id}>{linkMode === 'before' ? `${byId.get(id)?.name} → ${currentTask.name}` : `${currentTask.name} → ${byId.get(id)?.name}`}</li>)}</ul>}</div>}
+        {linkMode === 'chain' ? <ol className="chain-list compact-chain-list">{selected.map((id,i) => <li className="row" key={id}><span className="record-name"><strong>{i + 1}.</strong> {byId.get(id)?.name || 'Недоступная задача'} {id === task.id && <small>(текущая)</small>}</span><button type="button" className="secondary" aria-label="Переместить выше" disabled={busy || i === 0 || !validSelection(moved(i,-1))} onClick={() => move(i,-1)}>↑</button><button type="button" className="secondary" aria-label="Переместить ниже" disabled={busy || i === selected.length - 1 || !validSelection(moved(i,1))} onClick={() => move(i,1)}>↓</button><button type="button" className="secondary" aria-label="Исключить задачу" disabled={busy || id === task.id} onClick={() => setSelected(ids => ids.filter(item => item !== id))}>×</button></li>)}</ol> : null}
       </>}
       {error && <p role="alert">{error}</p>}<div className="row"><button disabled={busy || loading || !snapshot || selected.length < 2 || !selectionValid}>{busy ? 'Сохраняю…' : 'Сохранить новые связи'}</button><button type="button" className="secondary" disabled={busy} onClick={onClose}>Закрыть</button></div>
     </form>

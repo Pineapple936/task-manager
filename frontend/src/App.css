@@ -555,3 +555,26 @@ button.task-controls-toggle { display:flex; align-items:center; gap:10px; width:
 .member-edit-row {gap:8px; padding:6px 0;}
 .member-edit-row strong {overflow-wrap:anywhere;}
 .icon-action {min-width:32px; width:32px; height:32px; padding:0; display:inline-flex; justify-content:center; align-items:center; font-size:1.15rem; flex:none;}
+
+/* Связи: короткие заголовки и подсказки вместо длинных абзацев. */
+.dependency-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:start;}
+.dependency-grid .dependency-group {padding:9px;gap:7px;}
+.dependency-heading,.dependency-intro {display:flex;align-items:center;gap:7px;justify-content:space-between;}
+.dependency-heading h3 {margin:0;font-size:.92rem;line-height:1.25;}
+.dependency-heading h3 small {display:inline-block;background:#f1dce9;padding:2px 6px;border-radius:20px;}
+.dependency-intro {font-size:.85rem;color:#72596a;}
+.help-tip {position:relative;display:inline-flex;flex:none;vertical-align:middle;}
+.help-icon {display:inline-flex;justify-content:center;align-items:center;width:22px;height:22px;min-width:22px;padding:0;border-radius:50%;background:#f7eaf1;color:#652143;border:1px solid #d5aac3;font-size:.8rem;font-weight:700;}
+.help-bubble {display:none;position:absolute;z-index:10;right:0;top:calc(100% + 5px);width:min(240px,65vw);padding:9px 11px;background:#4d263c;color:#fff;border-radius:8px;font-size:.78rem;line-height:1.4;font-weight:400;box-shadow:0 4px 15px #47263b33;}
+.help-tip:hover .help-bubble,.help-tip:focus-within .help-bubble,.help-bubble.is-open {display:block;}
+.dependency-grid .compact-choice-list .check-option {padding:4px;gap:5px;}
+.dependency-grid .compact-choice-list small {max-width:45%;}
+.dependency-order-toggle {padding:6px;font-size:.8rem;}
+.chain-dialog .stack {gap:9px;}
+.chain-dialog .chain-existing {padding:8px 11px;}
+.chain-dialog .chain-existing summary {font-weight:600;color:#652143;cursor:pointer;}
+.chain-dialog .chain-picker {padding:8px;}
+.chain-dialog .chain-current {margin:0;}
+.chain-dialog .link-mode-options button {font-size:.85rem;padding:8px;}
+.sr-only {position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0;}
+@media(max-width:620px){.dependency-grid{grid-template-columns:1fr;}}
