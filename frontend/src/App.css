@@ -648,3 +648,10 @@ button:disabled {cursor:not-allowed;}
 
 button.help-icon.secondary {width:24px;height:24px;min-width:24px;min-height:24px;max-width:24px;flex:0 0 24px;padding:0;line-height:1;border-radius:50%;background:#f7eaf1;color:#652143;}
 .help-tip .fixed-help {display:block;position:fixed;right:auto;z-index:1000;max-height:160px;overflow:auto;white-space:normal;overflow-wrap:anywhere;pointer-events:none;}
+
+.link-editor-fields {border:0;padding:0;margin:0;min-width:0;}
+.link-editor-actions {position:sticky;bottom:0;background:#fff;padding:6px 0;}
+.chain-dialog .dependency-grid .compact-choice-list .record-name {white-space:normal;overflow-wrap:anywhere;}
+.chain-dialog .dependency-grid .compact-choice-list {max-height:140px;}
+
+.chain-dialog .dependency-grid .compact-choice-list .check-option {height:auto;flex:0 0 auto;min-height:44px;}

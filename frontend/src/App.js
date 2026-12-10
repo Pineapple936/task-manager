@@ -203,26 +203,6 @@ async function writeDependencyChanges(plan, anchor, actualId) {
   }
 }
 
-function planChain(selected, tasks) {
-  if (selected.length < 2 || new Set(selected).size !== selected.length) throw new Error('Выберите не менее двух разных задач.');
-  const graph = new Map(tasks.map(task => [task.id, new Set((task.dependencies || []).map(dep => dep.id))]));
-  if (selected.some(id => !graph.has(id))) throw new Error('Одна из выбранных задач больше недоступна.');
-  function reaches(from, target) {
-    const seen = new Set(); const pending = [from];
-    while (pending.length) { const id = pending.pop(); if (id === target) return true; if (seen.has(id)) continue; seen.add(id); pending.push(...(graph.get(id) || [])); }
-    return false;
-  }
-  const edges = [];
-  for (let index = 1; index < selected.length; index += 1) {
-    const taskId = selected[index], dependencyId = selected[index - 1];
-    if (graph.get(taskId).has(dependencyId)) continue;
-    if (reaches(dependencyId, taskId)) throw new Error('Выбранный порядок образует цикл зависимостей. Измените последовательность.');
-    graph.get(taskId).add(dependencyId); edges.push({taskId,dependencyId});
-  }
-  return edges;
-}
-
-
 // Связи направленные: dependency выполняется перед task.
 function directLinks(task, tasks) {
   const before = [...new Map((task.dependencies || []).map(dep => [dep.id, dep])).values()];
@@ -783,121 +763,59 @@ function Insights({ tab, adminUserId, allTasks, listReady, listError, dataRevisi
 
 function LinkDialog({ task, allTasks, onClose, onLinked, user, adminArea=false }) {
   const listPath=adminArea?'/admin/tasks':'/tasks';
-  const dialog = useRef(null);
-  const [busy, setBusy] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [selected, setSelected] = useState([task.id]);
-  const [linkMode, setLinkMode] = useState('before');
-  const [search, setSearch] = useState('');
-  const [snapshot, setSnapshot] = useState(null);
-  const [reload, setReload] = useState(0);
-  const currentTask = snapshot?.task || task;
-  const currentTasks = snapshot?.tasks || allTasks;
-  const {before, after} = directLinks(currentTask, currentTasks);
-  const beforeIds = new Set(before.map(item => item.id));
-  const afterIds = new Set(after.map(item => item.id));
-  const existing = new Set([...beforeIds, ...afterIds]);
-  const byId = new Map([...before, ...after, ...currentTasks, currentTask].map(item => [item.id, item]));
-  const choices = [...byId.values()].filter(item => item.id !== task.id && (existing.has(item.id) || selected.includes(item.id) || item.name.toLocaleLowerCase('ru').includes(search.trim().toLocaleLowerCase('ru'))));
-  const graph = [...currentTasks, currentTask];
-  const validSelection = (ids, mode = linkMode) => {
-    if (ids.length < 2) return true;
-    const rest = ids.filter(id => id !== task.id);
-    try {
-      const edges=mode==='chain'?planChain(ids,graph):relativeEdges(task.id,mode==='before'?rest:[],mode==='after'?rest:[]);
-      const plan=planDependencyChanges(graph,edges);
-      return user.role==='ADMIN'||plan.additions.every(edge=>edge.taskId===task.id||['owner','editor'].includes(currentTasks.find(item=>item.id===edge.taskId)?.currentUserRole));
-    } catch { return false; }
-  };
-  const selectionValid = validSelection(selected);
-  const nextChoice = item => insertDependencyChoice(selected, item.id, ids => validSelection(ids), linkMode === 'chain');
-  const candidates = new Map(choices.filter(item => !existing.has(item.id) && !selected.includes(item.id)).map(item => [item.id, nextChoice(item)]));
-  const addable = choices.filter(item => candidates.get(item.id));
-  function addAll() {
-    let next = [...selected];
-    for (const item of addable) next = insertDependencyChoice(next, item.id, ids => validSelection(ids), linkMode === 'chain') || next;
-    setSelected(next); setError('');
+  const dialog=useRef(null), saving=useRef(false);
+  const [snapshot,setSnapshot]=useState(null), [error,setError]=useState(''), [busy,setBusy]=useState(false), [loading,setLoading]=useState(true), [reload,setReload]=useState(0);
+  const [before,setBefore]=useState([]),[after,setAfter]=useState([]),[orderedBefore,setOrderedBefore]=useState(false),[orderedAfter,setOrderedAfter]=useState(false);
+  const current=snapshot?.task||task;
+  const tasks=snapshot?.tasks||allTasks;
+  const original=directLinks(current,tasks);
+  const initialBefore=original.before.map(item=>item.id),initialAfter=original.after.map(item=>item.id);
+  const choices=[...new Map([...original.before,...tasks].map(item=>[item.id,item])).values()].filter(item=>item.id!==task.id);
+  const graph=[...tasks,current];
+  function plan(b,a,ob,oa,g=graph,ib=initialBefore,ia=initialAfter){
+    return planDependencyChanges(g,relativeEdges(task.id,b,a,ob,oa),relativeRemovals(task.id,ib,ia,b,a));
   }
-  function changeMode(mode) {
-    setLinkMode(mode); setError('');
-    if (!validSelection(selected, mode)) {
-      let next = [task.id];
-      for (const id of selected.filter(id => id !== task.id)) next = insertDependencyChoice(next, id, ids => validSelection(ids, mode), mode === 'chain') || next;
-      setSelected(next);
-    }
+  function valid(b,a,ob,oa){
+    try {const changes=plan(b,a,ob,oa);return user.role==='ADMIN'||[...changes.additions,...changes.removals].every(edge=>edge.taskId===task.id||['owner','editor'].includes(tasks.find(item=>item.id===edge.taskId)?.currentUserRole));} catch{return false;}
   }
-  useEffect(() => { const element = dialog.current; element.showModal(); return () => element.close(); }, []);
-  useEffect(() => {
-    const controller = new AbortController();
-    setLoading(true); setError('');
-    Promise.all([api('/tasks/' + task.id, 'GET', undefined, controller.signal), fetchTaskList(listPath, controller.signal)])
-      .then(([full, list]) => { if (!controller.signal.aborted) { setSnapshot({task:full,tasks:list.tasks}); setLoading(false); } })
-      .catch(err => { if (!controller.signal.aborted) { setSnapshot(null); setLoading(false); setError(err.message); } });
-    return () => controller.abort();
-  }, [task.id, reload,listPath]);
-  function moved(index, delta) {
-    const next = [...selected]; [next[index], next[index + delta]] = [next[index + delta], next[index]]; return next;
-  }
-  function move(index, delta) {
-    const next = moved(index, delta); if (validSelection(next)) { setSelected(next); setError(''); }
-  }
-  async function submit(event) {
-    event.preventDefault(); if (busy || loading || !snapshot || selected.length < 2 || !selectionValid) return;
-    setBusy(true); setError('');
-    try {
-      const [full, list] = await Promise.all([api('/tasks/' + task.id), fetchTaskList(listPath)]);
-      const graph = [...list.tasks, full];
-      const ids = selected.filter(id => id !== task.id);
-      const requested = linkMode === 'chain'
-        ? planChain(selected, graph)
-        : relativeEdges(task.id, linkMode === 'before' ? ids : [], linkMode === 'after' ? ids : []);
-      const plan = planDependencyChanges(graph, requested);
-      await checkDependencyPermissions(plan, user);
-      await writeDependencyChanges(plan, task.id, task.id);
+  const validDraft=valid(before,after,orderedBefore,orderedAfter);
+  let changed=false;
+  if(snapshot&&validDraft){const p=plan(before,after,orderedBefore,orderedAfter);changed=Boolean(p.additions.length||p.removals.length);}
+  useEffect(()=>{const el=dialog.current;el.showModal();return()=>el.close();},[]);
+  useEffect(()=>{
+    const controller=new AbortController();setLoading(true);setError('');
+    Promise.all([api('/tasks/'+task.id,'GET',undefined,controller.signal),fetchTaskList(listPath,controller.signal)]).then(([full,list])=>{
+      if(controller.signal.aborted)return;
+      const links=directLinks(full,list.tasks);setSnapshot({task:full,tasks:list.tasks});setBefore(links.before.map(x=>x.id));setAfter(links.after.map(x=>x.id));setOrderedBefore(false);setOrderedAfter(false);setLoading(false);
+    }).catch(err=>{if(!controller.signal.aborted){setSnapshot(null);setLoading(false);setError(err.message);}});
+    return()=>controller.abort();
+  },[task.id,listPath,reload]);
+  async function submit(event){
+    event.preventDefault();if(saving.current||loading||!snapshot||!validDraft||!changed)return;
+    saving.current=true;setBusy(true);setError('');
+    try{
+      const [full,list]=await Promise.all([api('/tasks/'+task.id),fetchTaskList(listPath)]);
+      const fresh=directLinks(full,list.tasks);
+      const same=(a,b)=>a.length===b.length&&a.every(id=>b.includes(id));
+      if(!same(initialBefore,fresh.before.map(x=>x.id))||!same(initialAfter,fresh.after.map(x=>x.id)))throw new Error('Связи изменились на сервере. Обновите список и повторите выбор.');
+      const changes=plan(before,after,orderedBefore,orderedAfter,[...list.tasks,full]);
+      await checkDependencyPermissions(changes,user);
+      await writeDependencyChanges(changes,task.id,task.id);
       await onLinked(task.id);
-    } catch (err) {
-      let refreshError = '';
-      try {
-        const [full, list] = await Promise.all([api('/tasks/' + task.id), fetchTaskList(listPath)]);
-        setSnapshot({task:full,tasks:list.tasks});
-        setSelected([task.id]);
-      } catch (refreshErr) { setSnapshot(null); refreshError = ' Не удалось обновить связи: ' + refreshErr.message; }
-      setError(err.message + refreshError + ' Проверьте сохранённые связи и повторите при необходимости.');
-      setBusy(false);
-    }
+    }catch(err){
+      setError(err.message+' Обновите список перед повторным сохранением.');setSnapshot(null);
+    }finally{saving.current=false;setBusy(false);}
   }
-  return <dialog ref={dialog} className="panel link-dialog chain-dialog" aria-labelledby="link-title" onCancel={e => {e.preventDefault(); if (!busy) onClose();}}>
+  return <dialog ref={dialog} className="panel link-dialog chain-dialog" aria-labelledby="link-title" onCancel={e=>{e.preventDefault();if(!busy)onClose();}}>
     <form className="stack" onSubmit={submit}>
-      <div className="dependency-heading"><h2 id="link-title">Связи задачи</h2><HelpTip text="До текущей — выбранные задачи выполняются раньше. После — позже. Цепочка задаёт строгий порядок. Сохранённые связи не дублируются; при смене режима несовместимый выбор снимается."/></div><p className="chain-current"><strong>{currentTask.name}</strong></p>
-      {loading ? <p role="status">Загружаю актуальные связи…</p> : !snapshot ? <button type="button" className="secondary" onClick={() => setReload(n => n + 1)}>Повторить загрузку</button> : <>
-        <details className="chain-existing" aria-label="Сохранённые связи">
-          <summary>Сохранённые связи ({existing.size})</summary>
-          {!existing.size ? <p>Прямых связей пока нет.</p> : <>
-            <div className="chain-existing-group"><strong>Выполнить до этой задачи</strong>{before.length ? <ul>{before.map(item => <li key={item.id}>{item.name} <span aria-hidden="true">→</span> {currentTask.name}</li>)}</ul> : <small>Нет предшествующих задач.</small>}</div>
-            <div className="chain-existing-group"><strong>Выполнить после этой задачи</strong>{after.length ? <ul>{after.map(item => <li key={item.id}>{currentTask.name} <span aria-hidden="true">→</span> {item.name}</li>)}</ul> : <small>Нет последующих доступных задач.</small>}</div>
-            <HelpTip text="Чтобы убрать связь, откройте редактирование задачи и снимите галочку в нужном направлении."/>
-          </>}
-        </details>
-        <div className="link-mode-options" role="group" aria-label="Как связать задачи">
-          {[['before','До текущей'],['after','После текущей'],['chain','Строгая цепочка']].map(([value,label]) => <button key={value} type="button" disabled={busy} className={linkMode === value ? '' : 'secondary'} aria-pressed={linkMode === value} onClick={() => changeMode(value)}>{label}</button>)}
-        </div>
-        <input type="search" aria-label="Найти задачу" onKeyDown={event=>{if(event.key==='Enter')event.preventDefault();}} value={search} disabled={busy} onChange={e => setSearch(e.target.value)} placeholder="Найти задачу"/>
-        <div className="box stack chain-picker">
-          <div className="row heading"><strong>Доступные задачи</strong><button type="button" className="secondary" disabled={busy || !addable.length} onClick={addAll}>{search.trim() ? 'Добавить найденные' : 'Добавить все новые'}</button></div>
-          <div className="choice-list recommendation-choices compact-choice-list" tabIndex={0} role="group" aria-label="Доступные задачи">
-            <label className="check-option chain-saved"><input type="checkbox" checked disabled/><span className="record-name">{currentTask.name}</span><small>Текущая</small></label>
-            {choices.map(item => {
-              const unavailable = !existing.has(item.id) && !selected.includes(item.id) && !candidates.get(item.id);
-              return <label key={item.id} className={'check-option' + (existing.has(item.id) ? ' chain-saved' : unavailable ? ' unavailable-choice' : '')}><input type="checkbox" checked={existing.has(item.id) || selected.includes(item.id)} disabled={busy || existing.has(item.id) || unavailable} onChange={e => {setSelected(e.target.checked ? candidates.get(item.id) : selected.filter(id => id !== item.id));setError('');}}/><span className="record-name" title={item.name}>{item.name}</span>{existing.has(item.id) ? <small title="Связь уже сохранена">{beforeIds.has(item.id) ? 'До' : 'После'}</small> : unavailable ? <small title="Цикл или недостаточно прав">Недоступна</small> : <TaskStatus status={item.status}/>}</label>;
-            })}
-          </div>
-          {!addable.length && <small>Нет новых задач для добавления по текущим условиям.</small>}
-        </div>
-        <div className="row heading chain-selection-heading"><strong>{linkMode === 'chain' ? 'Последовательность' : 'Выбрано'} ({linkMode === 'chain' ? selected.length : selected.length - 1})</strong><button type="button" className="secondary" disabled={busy || selected.length === 1} onClick={() => setSelected([task.id])}>Очистить выбор</button></div>
-        {linkMode === 'chain' ? <ol className="chain-list compact-chain-list">{selected.map((id,i) => <li className="row" key={id}><span className="record-name"><strong>{i + 1}.</strong> {byId.get(id)?.name || 'Недоступная задача'} {id === task.id && <small>(текущая)</small>}</span><button type="button" className="secondary" aria-label="Переместить выше" disabled={busy || i === 0 || !validSelection(moved(i,-1))} onClick={() => move(i,-1)}>↑</button><button type="button" className="secondary" aria-label="Переместить ниже" disabled={busy || i === selected.length - 1 || !validSelection(moved(i,1))} onClick={() => move(i,1)}>↓</button><button type="button" className="secondary" aria-label="Исключить задачу" disabled={busy || id === task.id} onClick={() => setSelected(ids => ids.filter(item => item !== id))}>×</button></li>)}</ol> : null}
-      </>}
-      {error && <p role="alert">{error}</p>}<div className="row"><button disabled={busy || loading || !snapshot || selected.length < 2 || !selectionValid}>{busy ? 'Сохраняю…' : 'Сохранить связи'}</button><button type="button" className="secondary" disabled={busy} onClick={onClose}>Закрыть</button></div>
+      <div className="dependency-heading"><h2 id="link-title">Связи задачи</h2><HelpTip text="Отмечайте и снимайте галочки, чтобы добавлять и удалять связи. Для перемены направления сначала снимите галочку. Строгий порядок создаёт дополнительные зависимости внутри группы; существующие связи между другими задачами сохраняются."/></div>
+      <p className="chain-current"><strong>{current.name}</strong></p>
+      {loading?<p role="status">Загрузка…</p>:!snapshot?<button type="button" className="secondary" onClick={()=>setReload(n=>n+1)}>Обновить связи</button>:<fieldset disabled={busy} className="link-editor-fields"><legend className="sr-only">Редактирование зависимостей</legend><div className="dependency-grid">
+        <DependencyGroup title="До задачи" help="Выбранные задачи выполняются до текущей. Снимите галочку, чтобы удалить связь." choices={choices} selected={before} otherSelected={after} onChange={ids=>{setBefore(ids);setError('');}} ordered={orderedBefore} onOrdered={setOrderedBefore} canChoose={(ids,strict)=>valid(ids,after,strict,orderedAfter)}/>
+        <DependencyGroup title="После задачи" help="Выбранные задачи выполняются после текущей. Снимите галочку, чтобы удалить связь." choices={choices} selected={after} otherSelected={before} onChange={ids=>{setAfter(ids);setError('');}} ordered={orderedAfter} onOrdered={setOrderedAfter} canChoose={(ids,strict)=>valid(before,ids,orderedBefore,strict)}/>
+      </div></fieldset>}
+      {error&&<p role="alert">{error}</p>}
+      <div className="row link-editor-actions"><button disabled={busy||loading||!snapshot||!validDraft||!changed}>{busy?'Сохраняю…':'Сохранить связи'}</button><button type="button" className="secondary" autoFocus disabled={busy} onClick={onClose}>Закрыть</button></div>
     </form>
   </dialog>;
 }
