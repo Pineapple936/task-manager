@@ -324,7 +324,7 @@ function Auth({ onLogin, register, onSwitch }) {
   }
 
   // Ограничения создания учётной записи не применяются к форме входа.
-  const usernameRules = register ? { required: true, maxLength: 50 } : {};
+  const usernameRules = register ? { required: true, maxLength: 50, pattern: '[A-Za-z0-9._\\-]+' } : {};
   const passwordRules = register ? { required: true, minLength: 8, maxLength: 32 } : {};
 
   return <main className="auth"><form className="panel stack" onSubmit={submit} noValidate={!register}>
@@ -332,7 +332,7 @@ function Auth({ onLogin, register, onSwitch }) {
     <h2>{register ? 'Регистрация' : 'Вход'}</h2>
     <label>Логин<input name="username" autoComplete="username" {...usernameRules} /></label>
     <label>Пароль<input name="password" type="password" autoComplete={register ? 'new-password' : 'current-password'} {...passwordRules} aria-describedby={register ? 'registration-password-hint' : undefined} />
-      {register && <small id="registration-password-hint">Пароль должен содержать от 8 до 32 символов.</small>}
+      {register && <small id="registration-password-hint">8–32 символа: заглавная и строчная английские буквы, цифра и спецсимвол; без пробелов.</small>}
     </label>
     {error && <p role="alert">{error}</p>}
     <button disabled={busy}>{register ? 'Создать аккаунт и войти' : 'Войти'}</button>
@@ -1009,7 +1009,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
       params.set('direction', direction);
       listLabel = hasFilters ? 'Фильтрация и сортировка' : 'Сортировка';
     }
-    const name = query.trim();
+    const name = query.trim() ? query : '';
     const requests = [
       fetchTaskList('/tasks', controller.signal),
       params.size ? fetchTaskList(taskListPath(params, adminUserId, serverSortFields.has(sort) ? sortAlgorithm : null), controller.signal) : null,
@@ -1345,7 +1345,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
         <section className="task-search" aria-labelledby="search-heading">
             <h2 id="search-heading">Поиск задач</h2>
             <div className="task-search-field"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.5 4.5"/></svg>
-            <input type="search" aria-label="Поиск по названию" placeholder="Введите название задачи…"
+            <input type="search" maxLength={255} aria-label="Поиск по названию" placeholder="Введите название задачи…"
               value={query} onChange={event => { if (event.target.value === query) return; loadController.current?.abort(); requestNumber.current += 1; setListLoading(true); setQuery(event.target.value); }} /></div>
             <div className="task-search-info"><small>{listLoading ? 'Поиск и загрузка…' : listLoadError ? 'Не удалось обновить результаты' : `Найдено: ${tasks.length} из ${allTasks.length}`}</small></div>
           </section>
