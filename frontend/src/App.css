@@ -789,3 +789,15 @@ select.compare-mode-select { color: #155e75; background-color: #e4f3f8; border-c
 .admin-comparison .admin-comparison-table th,.admin-comparison .admin-comparison-table td {padding:5px 6px;}
 .admin-insight-controls label {font-size:.92rem;}
 .admin-insight-controls select,.admin-insight-controls input,.admin-insight-controls button {font-size:.95rem;}
+
+/* Компактные карточки результатов рекомендаций и высшего приоритета. */
+.ranking-reading {display:grid;gap:8px;min-width:0;}
+.ranking-title-deadline {align-items:center;gap:4px 12px;}
+.ranking-name-toggle {display:flex;align-items:center;gap:5px;min-width:0;max-width:100%;}
+.ranking-name-toggle .task-name {margin:0;min-width:0;overflow-wrap:anywhere;font-size:1.1rem;}
+button.ranking-description-toggle {display:inline-grid;place-items:center;flex:0 0 27px;width:27px;height:27px;min-height:27px;padding:0;border:1px solid transparent;border-radius:7px;background:transparent;color:#652143;}
+button.ranking-description-toggle svg {width:17px;height:17px;}
+button.ranking-description-toggle:hover,button.ranking-description-toggle[aria-expanded="true"] {background:#f7eaf1;border-color:#e4c8d8;}
+button.ranking-description-toggle:focus-visible {outline:2px solid #851f56;outline-offset:2px;}
+.ranking-excluded-heading {flex-wrap:nowrap;align-items:center;}
+.ranking-reading .task-description {margin-top:2px;}

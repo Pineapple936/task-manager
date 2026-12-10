@@ -625,7 +625,7 @@ function TaskDetails({ task, onClose, onStatusChange, statusBusy, readOnly }) {
 }
 
 // Описание отсутствует в кратком списке: запрашиваем его только при раскрытии.
-function TaskDescription({ taskId, children, revision = 0 }) {
+function TaskDescription({ taskId, children, revision = 0, renderHeader }) {
   const [open, setOpen] = useState(false);
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
@@ -642,11 +642,11 @@ function TaskDescription({ taskId, children, revision = 0 }) {
   function toggle() {
     setResult(null); setError(''); setOpen(value => !value);
   }
-  return <div className="task-reading stack">
-    <div className="row task-actions">
+  return <div className={renderHeader ? "ranking-reading" : "task-reading stack"}>
+    {renderHeader ? renderHeader(<button type="button" className="secondary ranking-description-toggle" aria-expanded={open} aria-label={open ? 'Свернуть описание' : 'Читать описание'} title={open ? 'Свернуть описание' : 'Читать описание'} onClick={toggle}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={open ? 'M6 15l6-6 6 6' : 'M6 9l6 6 6-6'}/></svg></button>) : <div className="row task-actions">
       <button type="button" className="secondary read-action" aria-expanded={open} onClick={toggle}>{open ? 'Свернуть описание' : 'Читать описание'}</button>
       {children}
-    </div>
+    </div>}
     {open && <section className="task-description" aria-label="Описание задачи">
       <h3>Описание</h3>
       {error ? <><p role="alert">{error}</p><button type="button" className="secondary" onClick={() => {setError('');setAttempt(n => n+1);}}>Повторить</button></> : result ? <p className="note">{result.description?.trim() ? result.description : 'У задачи пока нет описания.'}</p> : <p role="status">Загружаю описание…</p>}
@@ -680,15 +680,21 @@ function TaskLinkDisclosure({ task, allTasks = [], children }) {
   </div>;
 }
 
+function RankingTaskHeading({ task, toggle }) {
+  return <div className="task-title-deadline ranking-title-deadline"><div className="ranking-name-toggle"><h2 className="task-name">{task.name}</h2>{toggle}</div><small className="task-deadline">{task.deadline ? 'Срок: ' + new Date(task.deadline).toLocaleString('ru-RU') : 'Без срока'}</small></div>;
+}
+
 function TaskRanking({ tasks, allTasks, showLinks = true, showOwner=false, dataRevision }) {
   if (!tasks.length) return <p className="insight-empty">Задач пока нет.</p>;
   return <ol className="ranking-list" role="list">
     {tasks.map((task, index) => <li key={task.id}>
       <span className="ranking-position" aria-hidden="true">{index + 1}</span>
       <div className="ranking-task">
-        {showLinks ? <TaskLinkDisclosure task={task} allTasks={allTasks}><h2 className="task-name">{task.name}</h2></TaskLinkDisclosure> : <h2 className="task-name">{task.name}</h2>}
-        <div className="row"><span className="task-role">Приоритет {task.priority}</span><DurationLabel task={task}/>{showOwner&&<small>Владелец: {task.owner?.username||'—'}</small>}</div>
-        <TaskDescription taskId={task.id} revision={dataRevision}/>
+        <TaskDescription taskId={task.id} revision={dataRevision} renderHeader={toggle => {
+          const heading = <RankingTaskHeading task={task} toggle={toggle}/>;
+          return <>{showLinks ? <TaskLinkDisclosure task={task} allTasks={allTasks}>{heading}</TaskLinkDisclosure> : heading}
+            <div className="row"><span className="task-role">Приоритет {task.priority}</span><DurationLabel task={task}/>{showOwner&&<small>Владелец: {task.owner?.username||'—'}</small>}</div></>;
+        }}/>
       </div>
     </li>)}
   </ol>;
@@ -801,7 +807,7 @@ function Insights({ tab, adminUserId, allTasks, listReady, listError, dataRevisi
         {tab === 'plan' && <div className="row heading"><h2>{selection === null ? 'Порядок всех задач' : 'Порядок выбранных задач'}</h2><span className="task-role">В результате: {result.tasks.length}{listReady ? ' из ' + requested.length : ''}</span></div>}
         {tab === 'top' && listError && <div className="row"><p role="alert">Не удалось обновить связи задач: {listError}</p><button type="button" className="secondary" onClick={onReloadList}>Повторить загрузку</button></div>}
         <TaskRanking tasks={result.tasks} allTasks={allTasks} showLinks={tab === 'top' && listReady} dataRevision={dataRevision}/>
-        {tab === 'plan' && listReady && excluded.length > 0 && <section className="box stack excluded-tasks"><div className="row heading"><h3>Не вошли в порядок ({excluded.length})</h3><HelpTip text="Сервер не включил эти задачи. Незавершённые предшественники должны быть доступны и включены в расчёт."/></div>{selection!==null&&addableMissing.length>0&&<button type="button" className="secondary" onClick={includeMissing}>Добавить предшествующие ({addableMissing.length}) и пересчитать</button>}<ul className="record-list">{excludedDetails.map(({task,missing})=><li key={task.id} className="stack"><div className="row"><span className="missing-mark" aria-hidden="true">!</span><strong className="record-name">{task.name}</strong></div>{missing.length?<div className="row missing-dependencies"><small>Не выбраны:</small>{missing.map(dep=><span className="tag" key={dep.id} title={activeIds.has(dep.id)?'Можно добавить в выбор':'Недоступна для выбора'}>{dep.name}{!activeIds.has(dep.id)&&' · недоступна'}</span>)}</div>:<small>Причина не определена по доступным данным.</small>}<TaskDescription taskId={task.id} revision={dataRevision}/></li>)}</ul></section>}
+        {tab === 'plan' && listReady && excluded.length > 0 && <section className="box stack excluded-tasks"><div className="row heading"><h3>Не вошли в порядок ({excluded.length})</h3><HelpTip text="Сервер не включил эти задачи. Незавершённые предшественники должны быть доступны и включены в расчёт."/></div>{selection!==null&&addableMissing.length>0&&<button type="button" className="secondary" onClick={includeMissing}>Добавить предшествующие ({addableMissing.length}) и пересчитать</button>}<ul className="record-list">{excludedDetails.map(({task,missing})=><li key={task.id} className="stack"><TaskDescription taskId={task.id} revision={dataRevision} renderHeader={toggle => <div className="row ranking-excluded-heading"><span className="missing-mark" aria-hidden="true">!</span><RankingTaskHeading task={task} toggle={toggle}/></div>}/>{missing.length?<div className="row missing-dependencies"><small>Не выбраны:</small>{missing.map(dep=><span className="tag" key={dep.id} title={activeIds.has(dep.id)?'Можно добавить в выбор':'Недоступна для выбора'}>{dep.name}{!activeIds.has(dep.id)&&' · недоступна'}</span>)}</div>:<small>Причина не определена по доступным данным.</small>}</li>)}</ul></section>}
 
       </>}
   </section>;
