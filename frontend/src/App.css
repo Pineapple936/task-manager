@@ -655,3 +655,9 @@ button.help-icon.secondary {width:24px;height:24px;min-width:24px;min-height:24p
 .chain-dialog .dependency-grid .compact-choice-list {max-height:140px;}
 
 .chain-dialog .dependency-grid .compact-choice-list .check-option {height:auto;flex:0 0 auto;min-height:44px;}
+
+.recommendation-controls {padding:10px 12px;}
+.missing-mark {display:inline-grid;place-items:center;flex:none;width:24px;height:24px;border-radius:50%;background:#fff0c7;color:#754700;border:1px solid #c49735;font-weight:800;}
+.missing-dependencies {gap:5px;font-size:.8rem;}
+.missing-dependencies .tag {padding:3px 8px;overflow-wrap:anywhere;}
+.excluded-tasks h3 {font-size:1rem;}

@@ -706,6 +706,23 @@ function Insights({ tab, adminUserId, allTasks, listReady, listError, dataRevisi
   const [error, setError] = useState('');
   const returnedIds = new Set((result?.tasks || []).map(task => task.id));
   const excluded = requested.filter(task => !returnedIds.has(task.id));
+  const taskMap = new Map(allTasks.map(task=>[task.id,task]));
+  const requestedIds = new Set(requested.map(task=>task.id));
+  function missingPredecessors(task, included){
+    const missing=new Map(),seen=new Set([task.id]);
+    function visit(item){for(const dep of item.dependencies||[]){
+      if(seen.has(dep.id))continue;seen.add(dep.id);
+      const full=taskMap.get(dep.id)||dep;if(full.status==='completed')continue;
+      if(!included.has(dep.id))missing.set(dep.id,full);
+      if(taskMap.has(dep.id))visit(full);
+    }} visit(task);return [...missing.values()];
+  }
+  const draftIds=new Set(draft);
+  const draftMissing=new Map(activeTasks.filter(task=>draftIds.has(task.id)).map(task=>[task.id,missingPredecessors(task,draftIds)]));
+  const excludedDetails=excluded.map(task=>({task,missing:missingPredecessors(task,requestedIds)}));
+  const addableMissing=[...new Set(excludedDetails.flatMap(item=>item.missing.filter(dep=>activeIds.has(dep.id)).map(dep=>dep.id)))];
+  function includeMissing(){const ids=[...new Set([...requestedIds,...addableMissing])];setSelected(ids);setSelection(ids);setMode('selected');setRevision(n=>n+1);}
+
   useEffect(() => {
     let active = true;
     const controller = new AbortController();
@@ -725,9 +742,7 @@ function Insights({ tab, adminUserId, allTasks, listReady, listError, dataRevisi
   }, [tab, algorithm, count, adminUserId, selectionKey, selectionReady, revision, dataRevision]);
   return <section className="panel stack">
     <h1>{tab === 'plan' ? 'Рекомендуемый порядок' : tab === 'top' ? 'Высший приоритет' : 'Статистика'}</h1>
-    {tab === 'plan' && <section className="recommendation-controls stack" aria-labelledby="recommendation-heading">
-      <h2 id="recommendation-heading">Какие задачи включить?</h2>
-      <p>Получите порядок всех незавершённых задач или выберите нужные.</p>
+    {tab === 'plan' && <section className="recommendation-controls stack" aria-label="Режим рекомендаций">
       <div className="row plan-modes" role="group" aria-label="Режим рекомендаций">
         <button type="button" aria-pressed={mode === 'all'} className={mode === 'all' ? '' : 'secondary'} onClick={() => {setMode('all');setSelection(null);setRevision(n => n+1);}}>Все задачи</button>
         <button type="button" aria-pressed={mode === 'selected'} className={mode === 'selected' ? '' : 'secondary'} onClick={() => setMode('selected')}>Выбрать задачи</button>
@@ -736,9 +751,9 @@ function Insights({ tab, adminUserId, allTasks, listReady, listError, dataRevisi
         <label>Найти в списке<input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Название задачи" /></label>
         <div className="row heading"><strong>Выбрано: {draft.length} из {activeTasks.length}</strong><div className="row"><button type="button" className="secondary" disabled={!listReady || !matching.length} onClick={() => setSelected(ids => [...new Set([...ids, ...matching.map(task => task.id)])])}>{search.trim() ? 'Выбрать найденные' : 'Выбрать все'}</button><button type="button" className="secondary" disabled={!draft.length} onClick={() => setSelected([])}>Очистить</button></div></div>
         {listError && <div className="row"><p role="alert">Не удалось загрузить список: {listError}</p><button type="button" className="secondary" onClick={onReloadList}>Повторить загрузку</button></div>}
-        {!listReady ? (listError ? null : <p role="status">Загрузка списка задач…</p>) : !matching.length ? <p>{activeTasks.length ? 'По этому названию ничего не найдено.' : 'Нет незавершённых задач.'}</p> : <div className="choice-list recommendation-choices">{matching.map(item => <label className="check-option" key={item.id}><input type="checkbox" checked={draft.includes(item.id)} onChange={event => setSelected(ids => event.target.checked ? [...new Set([...ids,item.id])] : ids.filter(id => id !== item.id))}/><span className="record-name">{item.name}</span><TaskStatus status={item.status}/></label>)}</div>}
+        {!listReady ? (listError ? null : <p role="status">Загрузка списка задач…</p>) : !matching.length ? <p>{activeTasks.length ? 'По этому названию ничего не найдено.' : 'Нет незавершённых задач.'}</p> : <div className="choice-list recommendation-choices">{matching.map(item => <label className="check-option" key={item.id}><input type="checkbox" checked={draft.includes(item.id)} onChange={event => setSelected(ids => event.target.checked ? [...new Set([...ids,item.id])] : ids.filter(id => id !== item.id))}/><span className="record-name">{item.name}</span>{draftMissing.get(item.id)?.length>0&&<span className="missing-mark" title={'Не выбраны предшественники: '+draftMissing.get(item.id).map(dep=>dep.name).join(', ')} aria-label="Не выбраны предшественники">!</span>}<TaskStatus status={item.status}/></label>)}</div>}
         <button type="button" disabled={!listReady || !draft.length} onClick={() => {setSelection([...draft]);setRevision(n => n+1);}}>Рассчитать для выбранных ({draft.length})</button>
-        <small>Выбор можно менять. Новый порядок появится после нажатия кнопки расчёта.</small>
+
       </div>}
     </section>}
     {tab === 'top' && <div className="row insight-controls">
@@ -756,7 +771,8 @@ function Insights({ tab, adminUserId, allTasks, listReady, listError, dataRevisi
         {tab === 'plan' && <div className="row heading"><h2>{selection === null ? 'Порядок всех задач' : 'Порядок выбранных задач'}</h2><span className="task-role">В результате: {result.tasks.length}{listReady ? ' из ' + requested.length : ''}</span></div>}
         {tab === 'top' && listError && <div className="row"><p role="alert">Не удалось обновить связи задач: {listError}</p><button type="button" className="secondary" onClick={onReloadList}>Повторить загрузку</button></div>}
         <TaskRanking tasks={result.tasks} allTasks={allTasks} showLinks={tab === 'top' && listReady} dataRevision={dataRevision}/>
-        {tab === 'plan' && listReady && excluded.length > 0 && <section className="box stack"><h3>Не вошли в рекомендуемый порядок ({excluded.length})</h3><p>Сервер исключил эти задачи из расчёта. Обычно это происходит, когда незавершённая предшествующая задача не включена в выбор или недоступна.</p><ul className="record-list">{excluded.map(task => <li key={task.id} className="stack"><span className="record-name">{task.name}</span><TaskDescription taskId={task.id} revision={dataRevision}/></li>)}</ul></section>}
+        {tab === 'plan' && listReady && excluded.length > 0 && <section className="box stack excluded-tasks"><div className="row heading"><h3>Не вошли в порядок ({excluded.length})</h3><HelpTip text="Сервер не включил эти задачи. Незавершённые предшественники должны быть доступны и включены в расчёт."/></div>{selection!==null&&addableMissing.length>0&&<button type="button" className="secondary" onClick={includeMissing}>Добавить предшествующие ({addableMissing.length}) и пересчитать</button>}<ul className="record-list">{excludedDetails.map(({task,missing})=><li key={task.id} className="stack"><div className="row"><span className="missing-mark" aria-hidden="true">!</span><strong className="record-name">{task.name}</strong></div>{missing.length?<div className="row missing-dependencies"><small>Не выбраны:</small>{missing.map(dep=><span className="tag" key={dep.id} title={activeIds.has(dep.id)?'Можно добавить в выбор':'Недоступна для выбора'}>{dep.name}{!activeIds.has(dep.id)&&' · недоступна'}</span>)}</div>:<small>Причина не определена по доступным данным.</small>}<TaskDescription taskId={task.id} revision={dataRevision}/></li>)}</ul></section>}
+
       </>}
   </section>;
 }
