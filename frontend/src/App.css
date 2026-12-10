@@ -588,3 +588,12 @@ button.task-controls-toggle { display:flex; align-items:center; gap:10px; width:
 .admin-tile small {font-weight:400;color:#72596a;}
 .admin-tile span {position:absolute;right:13px;top:13px;}
 @media(max-width:600px){.admin-dashboard{grid-template-columns:1fr;}}
+
+.admin-fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;}
+.admin-table-wrap {overflow:auto;}
+.admin-table {width:100%;border-collapse:collapse;font-size:.9rem;text-align:left;}
+.admin-table th,.admin-table td {padding:10px 8px;border-bottom:1px solid #efdfeb;vertical-align:middle;}
+.admin-table th {color:#652143;font-weight:600;background:#fffafd;white-space:nowrap;}
+.admin-table td {overflow-wrap:anywhere;}
+.admin-table button {font-size:.82rem;padding:6px 9px;min-height:34px;}
+@media(max-width:600px){.admin-fields{grid-template-columns:1fr;}}

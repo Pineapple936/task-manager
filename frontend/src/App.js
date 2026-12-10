@@ -1466,8 +1466,38 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
   </main>;
 }
 
+function useAdminResource(path, revision=0) {
+  const [data,setData] = useState(null), [error,setError] = useState('');
+  const [reload,setReload] = useState(0);
+  useEffect(()=>{
+    const controller=new AbortController();setData(null);setError('');
+    api(path,'GET',undefined,controller.signal).then(result=>{if(!controller.signal.aborted)setData(result);}).catch(err=>{if(!controller.signal.aborted)setError(err.message);});
+    return ()=>controller.abort();
+  },[path,revision,reload]);
+  return {data,error,refresh:()=>setReload(n=>n+1)};
+}
+function ResourceStatus({resource}) {
+  return resource.error ? <div className="row"><p role="alert">{resource.error}</p><button type="button" className="secondary" onClick={resource.refresh}>Повторить загрузку</button></div> : <p role="status">Загрузка…</p>;
+}
+function AdminUsers({user,onTabChange}) {
+  const resource=useAdminResource('/admin/users');
+  const [search,setSearch]=useState(''), [create,setCreate]=useState(false), [remove,setRemove]=useState(null), [busy,setBusy]=useState(false), [error,setError]=useState('');
+  const rows=(resource.data||[]).filter(item=>item.username.toLowerCase().includes(search.trim().toLowerCase()));
+  async function submit(event) {
+    event.preventDefault();if(busy)return;
+    const values=new FormData(event.currentTarget);setBusy(true);setError('');
+    try {await api('/admin/users','POST',{username:values.get('username').trim(),password:values.get('password')});setCreate(false);resource.refresh();}catch(err){setError(err.message);}finally{setBusy(false);}
+  }
+  return <div className="stack"><div className="row heading"><h1>Пользователи</h1><button type="button" onClick={()=>{setCreate(v=>!v);setError('');}}>{create?'Закрыть форму':'+ Создать пользователя'}</button></div>
+    {create&&<form className="box stack" onSubmit={submit}><div className="admin-fields"><label>Логин<input name="username" maxLength={50} required autoComplete="off"/></label><label>Пароль<input name="password" type="password" minLength={8} maxLength={32} required autoComplete="new-password"/></label></div><small>8–32 символа: английские буквы обоих регистров, цифра и спецсимвол; без пробелов.</small>{error&&<p role="alert">{error}</p>}<div className="row"><button disabled={busy}>{busy?'Создаю…':'Создать'}</button></div></form>}
+    <input type="search" maxLength={50} aria-label="Поиск пользователей" placeholder="Поиск по логину" value={search} onChange={e=>setSearch(e.target.value)}/>
+    {resource.data===null?<ResourceStatus resource={resource}/>:<><small>Найдено: {rows.length} из {resource.data.length}</small><div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Логин</th><th>ID</th><th>Роль</th><th>Действия</th></tr></thead><tbody>{rows.map(item=><tr key={item.id}><td><strong>{item.username}</strong>{item.id===user.id&&<small> · Вы</small>}</td><td>{item.id}</td><td>{item.role==='ADMIN'?'Администратор':'Пользователь'}</td><td><div className="row"><button type="button" className="secondary" onClick={()=>onTabChange('adminTasks',item.id)}>Задачи</button><button type="button" className="danger-action" disabled={item.id===user.id} title={item.id===user.id?'Нельзя удалить текущий аккаунт из интерфейса':undefined} onClick={()=>setRemove(item)}>Удалить</button></div></td></tr>)}</tbody></table></div>{!rows.length&&<p>Пользователи не найдены.</p>}</>}
+    {remove&&<ConfirmDialog title="Удаление пользователя" message={'Удалить аккаунт «'+remove.username+'»? Это может удалить его задачи, теги и участие в совместных задачах. Действие необратимо.'} onClose={()=>setRemove(null)} onConfirm={async()=>{await api('/admin/users/'+remove.id,'DELETE');resource.refresh();}}/>}
+  </div>;
+}
+
 function AdminConsole({user,tab,onTabChange,onLogout}) {
-  return <main className="workspace stack admin-workspace"><header className="row heading"><strong>Taskflow</strong><span>{user.username} · Администратор</span><button className="secondary" onClick={onLogout}>Выйти</button></header><AdminNavigation tab={tab} onTabChange={onTabChange}/><section className="panel stack"><h1>{tab==='admin'?'Администрирование':adminTitles[tab]}</h1>{tab==='admin'?<div className="admin-dashboard">{[['adminUsers','Аккаунты и доступ'],['adminTasks','Задачи всей системы'],['adminTop','Сравнение алгоритмов Top N'],['adminTags','Теги и их владельцы'],['adminStats','Показатели системы'],['adminAlgorithms','Общие настройки алгоритмов']].map(([key,description])=><button type="button" className="secondary admin-tile" key={key} onClick={()=>onTabChange(key)}><strong>{adminTitles[key]}</strong><small>{description}</small><span aria-hidden="true">→</span></button>)}</div>:<p>Раздел будет подключён следующим коммитом.</p>}</section></main>;
+  return <main className="workspace stack admin-workspace"><header className="row heading"><strong>Taskflow</strong><span>{user.username} · Администратор</span><button className="secondary" onClick={onLogout}>Выйти</button></header><AdminNavigation tab={tab} onTabChange={onTabChange}/><section className="panel stack">{tab==='adminUsers'?<AdminUsers user={user} onTabChange={onTabChange}/>:<><h1>{tab==='admin'?'Администрирование':adminTitles[tab]}</h1>{tab==='admin'?<div className="admin-dashboard">{[['adminUsers','Аккаунты и доступ'],['adminTasks','Задачи всей системы'],['adminTop','Сравнение алгоритмов Top N'],['adminTags','Теги и их владельцы'],['adminStats','Показатели системы'],['adminAlgorithms','Общие настройки алгоритмов']].map(([key,description])=><button type="button" className="secondary admin-tile" key={key} onClick={()=>onTabChange(key)}><strong>{adminTitles[key]}</strong><small>{description}</small><span aria-hidden="true">→</span></button>)}</div>:<p>Раздел будет подключён следующим коммитом.</p>}</>}</section></main>;
 }
 
 export default function App() {
