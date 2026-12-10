@@ -680,21 +680,30 @@ function TaskLinkDisclosure({ task, allTasks = [], children }) {
   </div>;
 }
 
+<<<<<<< HEAD
 function RankingTaskHeading({ task, toggle }) {
   return <div className="task-title-deadline ranking-title-deadline"><div className="ranking-name-toggle"><h2 className="task-name">{task.name}</h2>{toggle}</div><small className="task-deadline">{task.deadline ? 'Срок: ' + new Date(task.deadline).toLocaleString('ru-RU') : 'Без срока'}</small></div>;
 }
 
+=======
+>>>>>>> 083fb59e8ffcfd5ab9d8d2f84f125ee41ac7c8d8
 function TaskRanking({ tasks, allTasks, showLinks = true, showOwner=false, dataRevision }) {
   if (!tasks.length) return <p className="insight-empty">Задач пока нет.</p>;
   return <ol className="ranking-list" role="list">
     {tasks.map((task, index) => <li key={task.id}>
       <span className="ranking-position" aria-hidden="true">{index + 1}</span>
       <div className="ranking-task">
+<<<<<<< HEAD
         <TaskDescription taskId={task.id} revision={dataRevision} renderHeader={toggle => {
           const heading = <RankingTaskHeading task={task} toggle={toggle}/>;
           return <>{showLinks ? <TaskLinkDisclosure task={task} allTasks={allTasks}>{heading}</TaskLinkDisclosure> : heading}
             <div className="row"><span className="task-role">Приоритет {task.priority}</span><DurationLabel task={task}/>{showOwner&&<small>Владелец: {task.owner?.username||'—'}</small>}</div></>;
         }}/>
+=======
+        {showLinks ? <TaskLinkDisclosure task={task} allTasks={allTasks}><h2 className="task-name">{task.name}</h2></TaskLinkDisclosure> : <h2 className="task-name">{task.name}</h2>}
+        <div className="row"><span className="task-role">Приоритет {task.priority}</span><DurationLabel task={task}/>{showOwner&&<small>Владелец: {task.owner?.username||'—'}</small>}</div>
+        <TaskDescription taskId={task.id} revision={dataRevision}/>
+>>>>>>> 083fb59e8ffcfd5ab9d8d2f84f125ee41ac7c8d8
       </div>
     </li>)}
   </ol>;
@@ -807,7 +816,11 @@ function Insights({ tab, adminUserId, allTasks, listReady, listError, dataRevisi
         {tab === 'plan' && <div className="row heading"><h2>{selection === null ? 'Порядок всех задач' : 'Порядок выбранных задач'}</h2><span className="task-role">В результате: {result.tasks.length}{listReady ? ' из ' + requested.length : ''}</span></div>}
         {tab === 'top' && listError && <div className="row"><p role="alert">Не удалось обновить связи задач: {listError}</p><button type="button" className="secondary" onClick={onReloadList}>Повторить загрузку</button></div>}
         <TaskRanking tasks={result.tasks} allTasks={allTasks} showLinks={tab === 'top' && listReady} dataRevision={dataRevision}/>
+<<<<<<< HEAD
         {tab === 'plan' && listReady && excluded.length > 0 && <section className="box stack excluded-tasks"><div className="row heading"><h3>Не вошли в порядок ({excluded.length})</h3><HelpTip text="Сервер не включил эти задачи. Незавершённые предшественники должны быть доступны и включены в расчёт."/></div>{selection!==null&&addableMissing.length>0&&<button type="button" className="secondary" onClick={includeMissing}>Добавить предшествующие ({addableMissing.length}) и пересчитать</button>}<ul className="record-list">{excludedDetails.map(({task,missing})=><li key={task.id} className="stack"><TaskDescription taskId={task.id} revision={dataRevision} renderHeader={toggle => <div className="row ranking-excluded-heading"><span className="missing-mark" aria-hidden="true">!</span><RankingTaskHeading task={task} toggle={toggle}/></div>}/>{missing.length?<div className="row missing-dependencies"><small>Не выбраны:</small>{missing.map(dep=><span className="tag" key={dep.id} title={activeIds.has(dep.id)?'Можно добавить в выбор':'Недоступна для выбора'}>{dep.name}{!activeIds.has(dep.id)&&' · недоступна'}</span>)}</div>:<small>Причина не определена по доступным данным.</small>}</li>)}</ul></section>}
+=======
+        {tab === 'plan' && listReady && excluded.length > 0 && <section className="box stack excluded-tasks"><div className="row heading"><h3>Не вошли в порядок ({excluded.length})</h3><HelpTip text="Сервер не включил эти задачи. Незавершённые предшественники должны быть доступны и включены в расчёт."/></div>{selection!==null&&addableMissing.length>0&&<button type="button" className="secondary" onClick={includeMissing}>Добавить предшествующие ({addableMissing.length}) и пересчитать</button>}<ul className="record-list">{excludedDetails.map(({task,missing})=><li key={task.id} className="stack"><div className="row"><span className="missing-mark" aria-hidden="true">!</span><strong className="record-name">{task.name}</strong></div>{missing.length?<div className="row missing-dependencies"><small>Не выбраны:</small>{missing.map(dep=><span className="tag" key={dep.id} title={activeIds.has(dep.id)?'Можно добавить в выбор':'Недоступна для выбора'}>{dep.name}{!activeIds.has(dep.id)&&' · недоступна'}</span>)}</div>:<small>Причина не определена по доступным данным.</small>}<TaskDescription taskId={task.id} revision={dataRevision}/></li>)}</ul></section>}
+>>>>>>> 083fb59e8ffcfd5ab9d8d2f84f125ee41ac7c8d8
 
       </>}
   </section>;
@@ -1004,12 +1017,17 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute,
     if (serverSortFields.has(sort)) {
       params.set('sortBy', sort);
       params.set('direction', direction);
+<<<<<<< HEAD
       listLabel = 'Сортировка: ' + algorithms[effectiveSortAlgorithm];
+=======
+      listLabel = 'Сортировка: ' + algorithms[sortAlgorithm];
+>>>>>>> 083fb59e8ffcfd5ab9d8d2f84f125ee41ac7c8d8
     }
     const name = query.trim() ? query : '';
     if(adminArea){
       if(adminFilter)params.set('userId',adminFilter);
       if(name)params.set('query',name);
+<<<<<<< HEAD
       if(serverSortFields.has(sort))params.set('algorithm',effectiveSortAlgorithm);
     }
     const requests = [
@@ -1017,6 +1035,14 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute,
       params.size ? fetchTaskList(adminArea?tasksBase+'?'+params:taskListPath(params, adminUserId, serverSortFields.has(sort) ? effectiveSortAlgorithm : null), controller.signal) : null,
       !adminArea&&name ? fetchTaskList('/tasks/search?' + new URLSearchParams({ name }), controller.signal) : null,
       adminArea&&name ? fetchTaskList('/admin/tasks?' + new URLSearchParams({query:name,...(adminFilter?{userId:adminFilter}:{})}), controller.signal) : null,
+=======
+      if(serverSortFields.has(sort))params.set('algorithm',sortAlgorithm);
+    }
+    const requests = [
+      fetchTaskList(tasksBase, controller.signal),
+      params.size ? fetchTaskList(adminArea?tasksBase+'?'+params:taskListPath(params, adminUserId, serverSortFields.has(sort) ? sortAlgorithm : null), controller.signal) : null,
+      !adminArea&&name ? fetchTaskList('/tasks/search?' + new URLSearchParams({ name }), controller.signal) : null,
+>>>>>>> 083fb59e8ffcfd5ab9d8d2f84f125ee41ac7c8d8
     ];
     try {
       const [all, filtered, matches, adminSearch] = await Promise.all(requests);
@@ -1337,7 +1363,11 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute,
         <svg className="empty-icon" viewBox="0 0 80 80" aria-hidden="true"><rect x="16" y="12" width="48" height="60" rx="8" fill="none" stroke="currentColor" strokeWidth="3"/><rect x="29" y="7" width="22" height="12" rx="4" fill="currentColor"/><path d="M25 33h6m6 0h18M25 45h6m6 0h18M25 57h6m6 0h18" stroke="currentColor" strokeWidth="3" strokeLinecap="round"/><circle cx="63" cy="62" r="12" fill="currentColor"/><path d="M57 62h12m-6-6v12" stroke="white" strokeWidth="2"/></svg>
         <h1>{adminArea?'В системе пока нет задач':'У вас пока нет задач'}</h1><p>Создайте задачу или загрузите задачи из файла.</p>
         <div className="row empty-actions"><button disabled={reopeningSavedTask || (adminArea && !directory)} onClick={() => setEditor({ task: null })}>+ Добавить задачу</button><ImportTasks admin={adminArea} directory={directory} onImported={refreshImported} /></div>
+<<<<<<< HEAD
       </section> : <section className={"panel task-tools"+(adminUserId != null ? " admin-timing-panel" : "")} aria-labelledby="tasks-heading">
+=======
+      </section> : <section className="panel task-tools" aria-labelledby="tasks-heading">
+>>>>>>> 083fb59e8ffcfd5ab9d8d2f84f125ee41ac7c8d8
         <div className="row heading task-tools-header">
           <h1 id="tasks-heading">{adminArea?'Все задачи':'Задачи'}</h1>
           <div className="row task-tools-actions">
@@ -1414,6 +1444,13 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute,
         </div>}
           </div>
         </section>
+<<<<<<< HEAD
+=======
+        {adminUserId != null && Number.isFinite(timings?.list) && <div className="row">
+          <ExecutionTime label={timings.listLabel} value={timings.list} />
+          
+        </div>}
+>>>>>>> 083fb59e8ffcfd5ab9d8d2f84f125ee41ac7c8d8
       </section>}
       {editor && <TaskForm key={editor.task?.id || 'new'} task={editor.task} adminCreate={adminArea} initialOwnerId={adminFilter?Number(adminFilter):user.id} tags={assignableTags} directory={directory} user={user} allTasks={allTasks} onSave={save} onCancel={() => setEditor(null)} />}
       {listReady && !listLoading && listLoadError && <section className="panel stack"><p role="alert">Не удалось загрузить список задач: {listLoadError}</p><button type="button" className="secondary" onClick={() => load().catch(() => {})}>Повторить загрузку</button></section>}
@@ -1503,6 +1540,7 @@ function AdminStatistics(){
   return <div className="stack"><div className="row heading"><h1>Общая статистика</h1><button type="button" className="secondary" onClick={resource.refresh}>Обновить</button></div>{resource.data===null?<ResourceStatus resource={resource}/>:<><dl className="statistics-summary"><div><dt>Пользователи</dt><dd>{resource.data.users}</dd></div></dl><TaskStatistics data={resource.data.tasks}/></>}</div>;
 }
 
+<<<<<<< HEAD
 function AlgorithmComparison({path, params, kinds}) {
   const [rows,setRows]=useState([]), [busy,setBusy]=useState(false);
   const active=useRef(null);
@@ -1523,20 +1561,32 @@ function AlgorithmComparison({path, params, kinds}) {
   }
   return <section className="admin-comparison stack"><div className="row heading"><strong>Сравнение алгоритмов</strong><span className="row"><small role="status">{busy?'Сравниваю…':'Результаты сравнения'}</small><HelpTip text="Один последовательный запуск каждого алгоритма на одинаковых параметрах. Время алгоритма возвращает сервер; результаты могут меняться между запусками."/></span></div>{rows.length>0&&<div className="admin-comparison-scroll"><table className="admin-comparison-table"><thead><tr><th>Алгоритм</th><th>Задач</th><th>Время, мс</th></tr></thead><tbody>{rows.map(row=><tr key={row.kind}><td>{algorithms[row.kind]}</td><td>{row.count??'—'}</td><td>{row.error?<span role="alert">{row.error}</span>:Number.isFinite(row.time)?<div className="comparison-value"><strong>{milliseconds.format(row.time)}</strong><span className="comparison-track" aria-hidden="true"><span style={{width:Math.max(0,row.time)/Math.max(0.000001,...rows.map(item=>Number.isFinite(item.time)?item.time:0))*100+'%'}}/></span></div>:'Нет замера'}</td></tr>)}</tbody></table></div>}</section>;
 }
+=======
+>>>>>>> 083fb59e8ffcfd5ab9d8d2f84f125ee41ac7c8d8
 function AdminAlgorithms(){
   const resource=useAdminResource('/admin/settings/algorithms');
   const [draft,setDraft]=useState(null),[busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState('');
   useEffect(()=>{if(resource.data)setDraft(resource.data);},[resource.data]);
   async function submit(e){e.preventDefault();if(!draft||busy)return;setBusy(true);setError('');setNotice('');try{await api('/admin/settings/algorithms','PUT',{sortAlgorithm:draft.sortAlgorithm,topNAlgorithm:draft.topNAlgorithm});setNotice('Настройки сохранены. Следующие запросы обычных пользователей используют выбранные алгоритмы.');resource.refresh();}catch(err){setError(err.message);}finally{setBusy(false);}}
+<<<<<<< HEAD
   return <div className="stack"><h1>Алгоритмы</h1><p>Общие настройки для обычных пользователей.</p>{resource.data===null||!draft?<ResourceStatus resource={resource}/>:<form className="box stack" onSubmit={submit}><div className="admin-fields"><label>Сортировка задач<select value={draft.sortAlgorithm} onChange={e=>setDraft(old=>({...old,sortAlgorithm:e.target.value}))}>{['MERGE','QUICK','INSERTION'].map(key=><option value={key} key={key}>{algorithms[key]}</option>)}</select></label><label>Высший приоритет<select value={draft.topNAlgorithm} onChange={e=>setDraft(old=>({...old,topNAlgorithm:e.target.value}))}>{Object.entries(algorithms).map(([key,name])=><option value={key} key={key}>{name}</option>)}</select></label></div><div className="row"><button disabled={busy}>{busy?'Сохраняю…':'Сохранить настройки'}</button><button type="button" className="secondary" disabled={busy} onClick={()=>{setDraft(resource.data);setNotice('');setError('');}}>Сбросить изменения</button></div></form>}{notice&&<p role="status">{notice}</p>}{error&&<p role="alert">{error}</p>}</div>;
+=======
+  return <div className="stack"><h1>Алгоритмы</h1><p>Общие настройки для обычных пользователей. Административные замеры используют отдельный выбор алгоритма.</p>{resource.data===null||!draft?<ResourceStatus resource={resource}/>:<form className="box stack" onSubmit={submit}><div className="admin-fields"><label>Сортировка задач<select value={draft.sortAlgorithm} onChange={e=>setDraft(old=>({...old,sortAlgorithm:e.target.value}))}>{['MERGE','QUICK','INSERTION'].map(key=><option value={key} key={key}>{algorithms[key]}</option>)}</select></label><label>Высший приоритет<select value={draft.topNAlgorithm} onChange={e=>setDraft(old=>({...old,topNAlgorithm:e.target.value}))}>{Object.entries(algorithms).map(([key,name])=><option value={key} key={key}>{name}</option>)}</select></label></div><div className="row"><button disabled={busy}>{busy?'Сохраняю…':'Сохранить настройки'}</button><button type="button" className="secondary" disabled={busy} onClick={()=>{setDraft(resource.data);setNotice('');setError('');}}>Сбросить изменения</button></div></form>}{notice&&<p role="status">{notice}</p>}{error&&<p role="alert">{error}</p>}</div>;
+>>>>>>> 083fb59e8ffcfd5ab9d8d2f84f125ee41ac7c8d8
 }
 function AdminTop(){
   const users=useAdminResource('/admin/users');
   const [owner,setOwner]=useState(''),[algorithm,setAlgorithm]=useState('BST'),[count,setCount]=useState('5');
   const [request,setRequest]=useState({owner:'',algorithm:'BST',count:5,revision:0});
+<<<<<<< HEAD
   const params=new URLSearchParams({n:String(request.count),algorithm:request.algorithm==='COMPARE'?'BST':request.algorithm});if(request.owner)params.set('userId',request.owner);
   const resource=useAdminResource('/admin/tasks/top-priority?'+params,request.revision);
   return <div className="stack"><h1>Высший приоритет</h1><form className="box stack" onSubmit={e=>{e.preventDefault();setRequest(old=>({owner,algorithm,count:Number(count),revision:old.revision+1}));}}><div className="admin-fields"><label>Участник задачи<select value={owner} onChange={e=>setOwner(e.target.value)}><option value="">Все пользователи</option>{(users.data||[]).map(item=><option key={item.id} value={item.id}>{item.username}</option>)}</select></label><label>Алгоритм<select className={algorithm==='COMPARE'?'compare-mode-select':undefined} value={algorithm} onChange={e=>setAlgorithm(e.target.value)}>{Object.entries(algorithms).map(([key,name])=><option key={key} value={key}>{name}</option>)}<option className="compare-mode-option" value="COMPARE">Сравнить все алгоритмы</option></select></label><label>Количество задач<input type="number" min="1" max="2147483647" step="1" required value={count} onChange={e=>setCount(e.target.value)}/></label></div>{users.error&&<ResourceStatus resource={users}/>}<div className="row"><button>Рассчитать</button><HelpTip text="Выбор алгоритма в этом разделе не меняет общие настройки. Время измеряет сервер, без загрузки данных из БД."/></div></form>{resource.data===null?<ResourceStatus resource={resource}/>:<><div className="row">{request.algorithm !== 'COMPARE' && <ExecutionTime label={algorithms[request.algorithm]} value={resource.data.executionTimeMs}/>}<small>Найдено: {resource.data.result.length}</small></div>{request.algorithm === 'COMPARE' && <AlgorithmComparison key={params.toString()+request.revision} path="/admin/tasks/top-priority" params={params.toString()} kinds={Object.keys(algorithms)}/>}<TaskRanking tasks={resource.data.result} allTasks={[]} showLinks={false} showOwner dataRevision={request.revision}/></>}</div>;
+=======
+  const params=new URLSearchParams({n:String(request.count),algorithm:request.algorithm});if(request.owner)params.set('userId',request.owner);
+  const resource=useAdminResource('/admin/tasks/top-priority?'+params,request.revision);
+  return <div className="stack"><h1>Высший приоритет</h1><form className="box stack" onSubmit={e=>{e.preventDefault();setRequest(old=>({owner,algorithm,count:Number(count),revision:old.revision+1}));}}><div className="admin-fields"><label>Участник задачи<select value={owner} onChange={e=>setOwner(e.target.value)}><option value="">Все пользователи</option>{(users.data||[]).map(item=><option key={item.id} value={item.id}>{item.username}</option>)}</select></label><label>Алгоритм<select value={algorithm} onChange={e=>setAlgorithm(e.target.value)}>{Object.entries(algorithms).map(([key,name])=><option key={key} value={key}>{name}</option>)}</select></label><label>Количество задач<input type="number" min="1" max="2147483647" step="1" required value={count} onChange={e=>setCount(e.target.value)}/></label></div>{users.error&&<ResourceStatus resource={users}/>}<div className="row"><button>Рассчитать</button><HelpTip text="Выбор алгоритма в этом разделе не меняет общие настройки. Время измеряет сервер, без загрузки данных из БД."/></div></form>{resource.data===null?<ResourceStatus resource={resource}/>:<><div className="row"><ExecutionTime label={algorithms[request.algorithm]} value={resource.data.executionTimeMs}/><small>Найдено: {resource.data.result.length}</small></div><TaskRanking tasks={resource.data.result} allTasks={[]} showLinks={false} showOwner dataRevision={request.revision}/></>}</div>;
+>>>>>>> 083fb59e8ffcfd5ab9d8d2f84f125ee41ac7c8d8
 }
 
 function AdminConsole({user,tab,onTabChange,onLogout}) {

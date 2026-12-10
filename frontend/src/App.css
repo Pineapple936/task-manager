@@ -682,6 +682,7 @@ button.help-icon.secondary {width:24px;height:24px;min-width:24px;min-height:24p
 .recommendation-choices .record-name {flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .recommendation-choices .task-status {flex:none;white-space:nowrap;}
 @media(max-width:480px){.recommendation-choices .task-status {display:none;}}
+<<<<<<< HEAD
 
 /* Замеры только в административном интерфейсе. */
 .admin-measurements { border-top: 1px solid #ead5e1; padding-top: 12px; }
@@ -801,3 +802,5 @@ button.ranking-description-toggle:hover,button.ranking-description-toggle[aria-e
 button.ranking-description-toggle:focus-visible {outline:2px solid #851f56;outline-offset:2px;}
 .ranking-excluded-heading {flex-wrap:nowrap;align-items:center;}
 .ranking-reading .task-description {margin-top:2px;}
+=======
+>>>>>>> 083fb59e8ffcfd5ab9d8d2f84f125ee41ac7c8d8
