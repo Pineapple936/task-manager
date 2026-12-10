@@ -18,12 +18,22 @@ public record ImportedTask(
         String deadline,
         @JsonProperty(required = true)
         Integer estimatedDurationMinutes,
-        Long ownerUserId
+        Long ownerUserId,
+        String taskKey,
+        List<String> dependencyKeys
 ) {
     public ImportedTask {
         if (name != null) {
             name = name.strip();
         }
+        if (taskKey != null) {
+            taskKey = taskKey.strip();
+        }
+        dependencyKeys = dependencyKeys == null
+                ? List.of()
+                : dependencyKeys.stream()
+                        .map(key -> key == null ? null : key.strip())
+                        .toList();
     }
 
     public TaskDto toDto() {

@@ -2,6 +2,7 @@ package com.team.task_manager.service.task;
 
 import com.team.task_manager.controller.error.exception.task.TaskImportException;
 import com.team.task_manager.controller.error.exception.user.UserNotFoundException;
+import com.team.task_manager.repository.task.TaskRepository;
 import com.team.task_manager.service.task.importer.ImportedTask;
 import com.team.task_manager.service.task.importer.TaskImporter;
 import com.team.task_manager.service.task.importer.TaskImportType;
@@ -25,10 +26,11 @@ public class TaskImportService {
     private final TaskImportValidator validator;
     private final TaskService taskService;
     private final UserService userService;
+    private final TaskRepository taskRepository;
 
     public TaskImportService(
             List<TaskImporter> importers, TaskImportValidator validator, TaskService taskService,
-            UserService userService
+            UserService userService, TaskRepository taskRepository
     ) {
         this.importers = new HashMap<>();
         for (TaskImporter importer : importers) {
@@ -39,20 +41,17 @@ public class TaskImportService {
         this.validator = validator;
         this.taskService = taskService;
         this.userService = userService;
+        this.taskRepository = taskRepository;
     }
 
+    @Transactional
     public void importTasks(
             MultipartFile file,
             Long userId
     ) {
         List<ImportedTask> tasks = read(file, false);
         validator.validate(tasks);
-        taskService.createAll(
-                tasks.stream()
-                        .map(ImportedTask::toDto)
-                        .toList(),
-                userId
-        );
+        save(Map.of(userId, tasks));
     }
 
     @Transactional
@@ -82,14 +81,48 @@ public class TaskImportService {
         if (!errors.isEmpty()) {
             throw new TaskImportException(String.join("\n", errors));
         }
+        save(tasksByOwner);
+    }
+
+    private void save(
+            Map<Long, List<ImportedTask>> tasksByOwner
+    ) {
+        boolean hasDependencies = tasksByOwner.values()
+                .stream()
+                .flatMap(List::stream)
+                .anyMatch(
+                        task -> !task.dependencyKeys()
+                                .isEmpty()
+                );
+        if (!hasDependencies) {
+            for (var entry : tasksByOwner.entrySet()) {
+                taskService.createAll(
+                        entry.getValue()
+                                .stream()
+                                .map(ImportedTask::toDto)
+                                .toList(),
+                        entry.getKey()
+                );
+            }
+            return;
+        }
+
+        Map<String, Long> idsByKey = new HashMap<>();
         for (var entry : tasksByOwner.entrySet()) {
-            taskService.createAll(
-                    entry.getValue()
-                            .stream()
-                            .map(ImportedTask::toDto)
-                            .toList(),
-                    entry.getKey()
-            );
+            for (ImportedTask task : entry.getValue()) {
+                var created = taskService.create(task.toDto(), entry.getKey());
+                if (task.taskKey() != null) {
+                    idsByKey.put(task.taskKey(), created.id());
+                }
+            }
+        }
+        for (List<ImportedTask> tasks : tasksByOwner.values()) {
+            for (ImportedTask task : tasks) {
+                for (String dependency : task.dependencyKeys()) {
+                    taskRepository
+                            .addDependency(idsByKey.get(task.taskKey()), idsByKey.get(dependency));
+                }
+            }
         }
     }
 

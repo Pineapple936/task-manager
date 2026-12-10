@@ -50,6 +50,8 @@ public class JsonTaskImporter implements TaskImporter {
                                     null,
                                     null,
                                     null,
+                                    null,
+                                    null,
                                     null
                             )
                     );
@@ -67,7 +69,9 @@ public class JsonTaskImporter implements TaskImporter {
                                 task.priority(),
                                 deadline,
                                 task.estimatedDurationMinutes(),
-                                task.ownerUserId()
+                                task.ownerUserId(),
+                                task.taskKey(),
+                                task.dependencyKeys()
                         )
                 );
             }
