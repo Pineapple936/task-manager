@@ -597,3 +597,7 @@ button.task-controls-toggle { display:flex; align-items:center; gap:10px; width:
 .admin-table td {overflow-wrap:anywhere;}
 .admin-table button {font-size:.82rem;padding:6px 9px;min-height:34px;}
 @media(max-width:600px){.admin-fields{grid-template-columns:1fr;}}
+
+.admin-user-filter {max-width:380px;margin-bottom:8px;}
+.task-owner {color:#72596a;font-size:.83rem;overflow-wrap:anywhere;}
+.tag-owner-name {color:#72596a;font-size:.75rem;}
