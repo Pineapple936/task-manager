@@ -543,13 +543,40 @@ function TaskForm({ task, onSave, onCancel, tags = [], directory, user, allTasks
 function MemberAvatar({username}) { return <span className="member-avatar" aria-hidden="true">{(username||'?').slice(0,1).toUpperCase()}</span>; }
 function MembersDisclosure({task,revision}) {
   const [open,setOpen]=useState(false),[members,setMembers]=useState(null),[error,setError]=useState(''),[retry,setRetry]=useState(0);
+  const [position,setPosition]=useState(null);
+  const root=useRef(null), trigger=useRef(null), popup=useRef(null);
+  function place(){
+    const rect=trigger.current.getBoundingClientRect();
+    const width=Math.min(300,window.innerWidth-24);
+    const below=window.innerHeight-rect.bottom-20, above=rect.top-20;
+    const upward=below<270&&above>below;
+    setPosition({left:Math.max(12,Math.min(rect.right-width,window.innerWidth-width-12)),width,
+      ...(upward?{bottom:window.innerHeight-rect.top+9}:{top:rect.bottom+9}),
+      maxHeight:Math.max(70,(upward?above:below)-54)});
+  }
   useEffect(()=>{
     if(!open)return;
     const controller=new AbortController();setMembers(null);setError('');
     api('/tasks/'+task.id+'/members','GET',undefined,controller.signal).then(result=>{if(!controller.signal.aborted)setMembers(result);}).catch(err=>{if(!controller.signal.aborted)setError(err.message);});return()=>controller.abort();
   },[open,task.id,revision,retry]);
+  useEffect(()=>{
+    if(!open)return;
+    const outside=e=>{if(!root.current?.contains(e.target))setOpen(false);};
+    const key=e=>{if(e.key==='Escape'){setOpen(false);trigger.current?.focus();}};
+    const scroll=e=>{if(!popup.current?.contains(e.target))setOpen(false);};
+    const resize=()=>setOpen(false);
+    document.addEventListener('pointerdown',outside);document.addEventListener('keydown',key);
+    window.addEventListener('scroll',scroll,true);window.addEventListener('resize',resize);
+    return()=>{document.removeEventListener('pointerdown',outside);document.removeEventListener('keydown',key);window.removeEventListener('scroll',scroll,true);window.removeEventListener('resize',resize);};
+  },[open]);
   if(task.memberCount<=1)return null;
-  return <div className="members-disclosure"><button type="button" className="secondary member-count" aria-expanded={open} aria-label={'Участники задачи: '+task.memberCount} title="Показать участников" onClick={()=>setOpen(v=>!v)}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><circle cx="9" cy="8" r="3"/><path d="M3 19v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6m5 8v-2a6 6 0 0 0-3-5"/></svg>{task.memberCount}<span>уч.</span><span aria-hidden="true">{open?'▴':'▾'}</span></button>{open&&<div className="members-disclosure-body">{error?<div className="stack"><small role="alert">{error}</small><button type="button" className="secondary" onClick={()=>setRetry(n=>n+1)}>Повторить</button></div>:members===null?<small role="status">Загрузка…</small>:members.map(member=><div className="member-view-row" key={member.userId}><MemberAvatar username={member.username}/><strong>{member.username}</strong><small>{roleLabels[member.role]}</small></div>)}</div>}</div>;
+  return <div className="members-disclosure" ref={root}><button ref={trigger} type="button" className="secondary member-count" aria-expanded={open} aria-controls={open?'task-members-'+task.id:undefined} aria-label={'Участники задачи: '+task.memberCount} title="Показать участников" onClick={()=>{if(!open)place();setOpen(!open);}}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><circle cx="9" cy="8" r="3"/><path d="M3 19v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6m5 8v-2a6 6 0 0 0-3-5"/></svg>{task.memberCount}<span>уч.</span><span aria-hidden="true">{open?'▴':'▾'}</span></button>
+    {open&&position&&<div ref={popup} id={'task-members-'+task.id} className="members-popover" style={{left:position.left,width:position.width,top:position.top,bottom:position.bottom}} role="region" aria-label="Участники задачи">
+      <div className="members-popover-heading"><strong>Участники</strong><small>{task.memberCount}</small></div>
+      <div className="members-popover-list" style={{maxHeight:Math.min(5*42,position.maxHeight)}} tabIndex={0} aria-label="Список участников">
+        {error?<div className="stack"><small role="alert">{error}</small><button type="button" className="secondary" onClick={()=>setRetry(n=>n+1)}>Повторить</button></div>:members===null?<small role="status">Загрузка…</small>:members.length===0?<small>Нет участников</small>:members.map(member=><div className="member-view-row" key={member.userId}><MemberAvatar username={member.username}/><strong title={member.username}>{member.username}</strong><small>{roleLabels[member.role]}</small></div>)}
+      </div>
+    </div>}</div>;
 }
 
 function MemberPicker({ selectedIds = [], onAdd, busy }) {
@@ -751,7 +778,7 @@ function Insights({ tab, adminUserId, allTasks, listReady, listError, dataRevisi
         <label>Найти в списке<input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Название задачи" /></label>
         <div className="row heading"><strong>Выбрано: {draft.length} из {activeTasks.length}</strong><div className="row"><button type="button" className="secondary" disabled={!listReady || !matching.length} onClick={() => setSelected(ids => [...new Set([...ids, ...matching.map(task => task.id)])])}>{search.trim() ? 'Выбрать найденные' : 'Выбрать все'}</button><button type="button" className="secondary" disabled={!draft.length} onClick={() => setSelected([])}>Очистить</button></div></div>
         {listError && <div className="row"><p role="alert">Не удалось загрузить список: {listError}</p><button type="button" className="secondary" onClick={onReloadList}>Повторить загрузку</button></div>}
-        {!listReady ? (listError ? null : <p role="status">Загрузка списка задач…</p>) : !matching.length ? <p>{activeTasks.length ? 'По этому названию ничего не найдено.' : 'Нет незавершённых задач.'}</p> : <div className="choice-list recommendation-choices">{matching.map(item => <label className="check-option" key={item.id}><input type="checkbox" checked={draft.includes(item.id)} onChange={event => setSelected(ids => event.target.checked ? [...new Set([...ids,item.id])] : ids.filter(id => id !== item.id))}/><span className="record-name">{item.name}</span>{draftMissing.get(item.id)?.length>0&&<span className="missing-mark" title={'Не выбраны предшественники: '+draftMissing.get(item.id).map(dep=>dep.name).join(', ')} aria-label="Не выбраны предшественники">!</span>}<TaskStatus status={item.status}/></label>)}</div>}
+        {!listReady ? (listError ? null : <p role="status">Загрузка списка задач…</p>) : !matching.length ? <p>{activeTasks.length ? 'По этому названию ничего не найдено.' : 'Нет незавершённых задач.'}</p> : <div className="choice-list recommendation-choices" tabIndex={0} role="group" aria-label="Выбор задач для рекомендуемого порядка">{matching.map(item => <label className="check-option" key={item.id}><input type="checkbox" checked={draft.includes(item.id)} onChange={event => setSelected(ids => event.target.checked ? [...new Set([...ids,item.id])] : ids.filter(id => id !== item.id))}/><span className="record-name" title={item.name}>{item.name}</span>{draftMissing.get(item.id)?.length>0&&<span className="missing-mark" title={'Не выбраны предшественники: '+draftMissing.get(item.id).map(dep=>dep.name).join(', ')} aria-label="Не выбраны предшественники">!</span>}<TaskStatus status={item.status}/></label>)}</div>}
         <button type="button" disabled={!listReady || !draft.length} onClick={() => {setSelection([...draft]);setRevision(n => n+1);}}>Рассчитать для выбранных ({draft.length})</button>
 
       </div>}

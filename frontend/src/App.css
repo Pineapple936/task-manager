@@ -664,3 +664,21 @@ button.help-icon.secondary {width:24px;height:24px;min-width:24px;min-height:24p
 
 .tag-list-name {flex:1 1 12ch;min-width:0;overflow-wrap:anywhere;}
 .tag-list-name .tag {max-width:100%;}
+
+/* Всплывающий список участников: карточка сохраняет свою высоту. */
+.task-card-heading .members-disclosure {display:inline-flex;flex:none;align-items:center;}
+.members-popover {position:fixed;z-index:1100;box-sizing:border-box;background:#fffafd;border:1px solid #e7c7d8;border-radius:12px;padding:10px 12px;box-shadow:0 8px 26px #65214326;color:#302333;}
+.members-popover-heading {display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:5px;color:#652143;font-size:.95rem;}
+.members-popover-heading small {color:#72596a;}
+.members-popover-list {display:flex;flex-direction:column;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;}
+.members-popover-list .member-view-row {flex:0 0 42px;height:42px;min-height:42px;border-bottom:1px solid #efdfeb;gap:7px;}
+.members-popover-list .member-view-row:last-child {border-bottom:0;}
+.members-popover-list .member-view-row strong {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.members-popover-list .member-view-row small {flex:none;font-size:.75rem;}
+.members-popover-list .member-avatar {width:27px;height:27px;font-size:.8rem;}
+/* Четыре строки выбора; остальные доступны при прокрутке. */
+.choice-list.recommendation-choices {display:flex;flex-direction:column;gap:6px;max-height:calc(4 * 44px + 3 * 6px);padding:0 5px 0 0;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;}
+.recommendation-choices .check-option {flex:0 0 44px;height:44px;min-height:44px;min-width:0;padding:5px 9px;flex-wrap:nowrap;}
+.recommendation-choices .record-name {flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.recommendation-choices .task-status {flex:none;white-space:nowrap;}
+@media(max-width:480px){.recommendation-choices .task-status {display:none;}}
