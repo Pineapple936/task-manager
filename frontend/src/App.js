@@ -489,7 +489,7 @@ function TaskForm({ task, onSave, onCancel, tags = [], directory, user, allTasks
     saving.current = true;
     setBusy(true);
     setError('');
-    try { await onSave(changes, { selectedTags, newTags, newMembers: newMembers.filter(member => member.userId !== ownerId || !adminCreate), dependencies, successors, initialBefore, initialAfter, orderedBefore, orderedAfter, ownerId, memberChanges }); } catch (err) { setError(err.message); } finally { saving.current = false; setBusy(false); }
+    try { await onSave(changes, { selectedTags, newTags, newMembers: newMembers.filter(member => task || member.userId !== ownerId || !adminCreate), dependencies, successors, initialBefore, initialAfter, orderedBefore, orderedAfter, ownerId, memberChanges }); } catch (err) { setError(err.message); } finally { saving.current = false; setBusy(false); }
   }
   return <dialog ref={dialog} className="panel task-form-dialog" aria-labelledby="task-form-title"
     onCancel={event => { event.preventDefault(); if (!busy) onCancel(); }}>
@@ -505,19 +505,19 @@ function TaskForm({ task, onSave, onCancel, tags = [], directory, user, allTasks
         <label>Статус<select name="status" defaultValue={task?.status || 'planned'}>{Object.entries(statuses).map(([key,title]) => <option key={key} value={key}>{title}</option>)}</select></label>
       </div>
       <div className="duration-field"><span className="duration-label">Длительность <small>необязательно</small></span><div className="duration-inputs"><label>Часы<input name="durationHours" type="number" min="0" max="35791394" step="1" placeholder="0" defaultValue={task?.estimatedDurationMinutes ? Math.floor(task.estimatedDurationMinutes / 60) : ''}/></label><label>Минуты<input name="durationMinutes" type="number" min="0" max="59" step="1" placeholder="0" defaultValue={task?.estimatedDurationMinutes ? task.estimatedDurationMinutes % 60 : ''}/></label></div></div>
-      <FormSection title="Совместное выполнение" count={(task?.members || []).filter(member => member.role !== 'owner' && memberChanges[member.userId] !== null).length + newMembers.filter(member => !adminCreate || member.userId !== ownerId).length}>
-        {!task && <div className="member-edit-row"><strong>{adminCreate ? (directory || []).find(item=>item.id===ownerId)?.username || user.username : user.username}</strong><span className="task-role">Владелец</span></div>}
+      <FormSection title="Совместное выполнение" count={(task?.members || []).filter(member => member.role !== 'owner' && memberChanges[member.userId] !== null).length + newMembers.filter(member => task || !adminCreate || member.userId !== ownerId).length}>
+        {!task && <div className="member-edit-row"><MemberAvatar username={adminCreate ? (directory || []).find(item=>item.id===ownerId)?.username || user.username : user.username}/><strong>{adminCreate ? (directory || []).find(item=>item.id===ownerId)?.username || user.username : user.username}</strong><span className="task-role">Владелец</span></div>}
         {canManageMembers ? <>
-        {(task?.members || []).map(member => {
+        <div className="member-form-list">{(task?.members || []).map(member => {
           const role = Object.prototype.hasOwnProperty.call(memberChanges, member.userId) ? memberChanges[member.userId] : member.role;
-          return <div className="member-edit-row" key={member.userId}><strong>{member.username}</strong>
+          return <div className="member-edit-row" key={member.userId}><MemberAvatar username={member.username}/><strong>{member.username}</strong>
             {member.role === 'owner' ? <span className="task-role">Владелец</span> : role === null ? <><small>Доступ будет удалён</small><button type="button" className="secondary" onClick={() => setMemberChanges(changes => {const next = {...changes}; delete next[member.userId]; return next;})}>Восстановить</button></> : <><select aria-label={'Роль ' + member.username} value={role} onChange={event => {const value=event.target.value;setMemberChanges(changes => {const next={...changes};if(value===member.role)delete next[member.userId];else next[member.userId]=value;return next;});}}><option value="editor">Редактор</option><option value="viewer">Читатель</option></select><button type="button" className="secondary icon-action" title="Убрать доступ" aria-label={'Убрать доступ у ' + member.username} onClick={() => setMemberChanges(changes => ({...changes,[member.userId]:null}))}>×</button></>}
           </div>;
         })}
-        {newMembers.map(member => <div className="row" key={member.userId}><span className="member-avatar" aria-hidden="true">{member.username.slice(0,1).toUpperCase()}</span><span className="record-name">{member.username}</span><select aria-label={'Роль '+member.username} value={member.role} onChange={event=>setNewMembers(items=>items.map(item=>item.userId===member.userId?{...item,role:event.target.value}:item))}><option value="editor">Редактор</option><option value="viewer">Читатель</option></select><button type="button" className="secondary icon-action" aria-label={'Убрать '+member.username} onClick={() => setNewMembers(items => items.filter(item => item.userId !== member.userId))}>×</button></div>)}
-        <MemberPicker selectedIds={[...(!task ? [adminCreate ? ownerId : user.id] : []), ...(task?.members || []).map(member => member.userId), ...newMembers.map(member => member.userId)]} busy={busy} onAdd={member => setNewMembers(items => [...items, member])} />
+        {newMembers.map(member => <div className="member-edit-row" key={member.userId}><MemberAvatar username={member.username}/><strong>{member.username}</strong><select aria-label={'Роль '+member.username} value={member.role} onChange={event=>setNewMembers(items=>items.map(item=>item.userId===member.userId?{...item,role:event.target.value}:item))}><option value="editor">Редактор</option><option value="viewer">Читатель</option></select><button type="button" className="secondary icon-action" aria-label={'Убрать '+member.username} onClick={() => setNewMembers(items => items.filter(item => item.userId !== member.userId))}>×</button></div>)}
+        </div><MemberPicker selectedIds={[...(!task ? [adminCreate ? ownerId : user.id] : []), ...(task?.members || []).map(member => member.userId), ...newMembers.map(member => member.userId)]} busy={busy} onAdd={member => setNewMembers(items => [...items, member])} />
         </> : <><p>Управлять участниками может только владелец задачи (или администратор).</p>
-          {(task?.members || []).map(member => <div className="row" key={member.userId}><span className="record-name">{member.username}</span><span className="task-role">{roleLabels[member.role]}</span></div>)}</>}
+          <div className="member-form-list">{(task?.members || []).map(member => <div className="member-view-row" key={member.userId}><MemberAvatar username={member.username}/><strong>{member.username}</strong><small>{roleLabels[member.role]}</small></div>)}</div></>}
       </FormSection>
       <FormSection title="Теги" count={selectedTags.length + newTags.length} sectionRef={tagsSection}>
         {tags.length > 0 && <div className="stack" role="group" aria-label="Доступные для назначения теги">
@@ -549,6 +549,18 @@ function TaskForm({ task, onSave, onCancel, tags = [], directory, user, allTasks
   </dialog>;
 }
 
+function MemberAvatar({username}) { return <span className="member-avatar" aria-hidden="true">{(username||'?').slice(0,1).toUpperCase()}</span>; }
+function MembersDisclosure({task,revision}) {
+  const [open,setOpen]=useState(false),[members,setMembers]=useState(null),[error,setError]=useState(''),[retry,setRetry]=useState(0);
+  useEffect(()=>{
+    if(!open)return;
+    const controller=new AbortController();setMembers(null);setError('');
+    api('/tasks/'+task.id+'/members','GET',undefined,controller.signal).then(result=>{if(!controller.signal.aborted)setMembers(result);}).catch(err=>{if(!controller.signal.aborted)setError(err.message);});return()=>controller.abort();
+  },[open,task.id,revision,retry]);
+  if(task.memberCount<=1)return null;
+  return <div className="members-disclosure"><button type="button" className="secondary member-count" aria-expanded={open} aria-label={'Участники задачи: '+task.memberCount} title="Показать участников" onClick={()=>setOpen(v=>!v)}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><circle cx="9" cy="8" r="3"/><path d="M3 19v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6m5 8v-2a6 6 0 0 0-3-5"/></svg>{task.memberCount}<span>уч.</span><span aria-hidden="true">{open?'▴':'▾'}</span></button>{open&&<div className="members-disclosure-body">{error?<div className="stack"><small role="alert">{error}</small><button type="button" className="secondary" onClick={()=>setRetry(n=>n+1)}>Повторить</button></div>:members===null?<small role="status">Загрузка…</small>:members.map(member=><div className="member-view-row" key={member.userId}><MemberAvatar username={member.username}/><strong>{member.username}</strong><small>{roleLabels[member.role]}</small></div>)}</div>}</div>;
+}
+
 function MemberPicker({ selectedIds = [], onAdd, busy }) {
   const [search, setSearch] = useState('');
   const [results, setResults] = useState([]);
@@ -572,9 +584,9 @@ function MemberPicker({ selectedIds = [], onAdd, busy }) {
   const choices = results.filter(item => !selectedIds.includes(item.id));
   const valid = selected && !selectedIds.includes(selected.id);
   return <div className="member-picker stack">
-    <label className="member-search-label">Найти участника<input type="search" maxLength={50} autoComplete="off" value={search} onChange={event => {setSelected(null);setResults([]);setError('');setLoading(Boolean(event.target.value.trim()));setSearch(event.target.value);}} placeholder="Логин пользователя" aria-label="Поиск пользователя по логину"/></label>
+    <label className="member-search-label">Найти участника<input type="search" maxLength={50} autoComplete="off" value={search} onKeyDown={event=>{if(event.key==='Enter')event.preventDefault();}} onChange={event => {const value=event.target.value;setSelected(null);if(value.trim()!==query){setResults([]);setError('');setLoading(Boolean(value.trim()));}setSearch(value);}} placeholder="Логин пользователя" aria-label="Поиск пользователя по логину"/></label>
     {!selected && query && <div className="member-search-results" aria-live="polite">
-      {loading ? <small>Поиск…</small> : error ? <div className="stack"><small role="alert">{error}</small><button type="button" className="secondary" onClick={() => setRetry(n=>n+1)}>Повторить</button></div> : choices.length ? choices.map(item => <button key={item.id} type="button" className="secondary member-result" onClick={() => setSelected(item)}><span className="member-avatar" aria-hidden="true">{item.username.slice(0,1).toUpperCase()}</span><strong>{item.username}</strong><span aria-hidden="true">＋</span></button>) : <small>Нет доступных совпадений.</small>}
+      {loading ? <small>Поиск…</small> : error ? <div className="stack"><small role="alert">{error}</small><button type="button" className="secondary" onClick={() => setRetry(n=>n+1)}>Повторить</button></div> : choices.length ? choices.map(item => <button key={item.id} type="button" className="secondary member-result" onClick={() => setSelected(item)}><span className="member-avatar" aria-hidden="true">{item.username.slice(0,1).toUpperCase()}</span><strong>{item.username}</strong><span aria-hidden="true">＋</span></button>) : <small>Нет доступных совпадений. Уточните логин.</small>}
     </div>}
     {valid && <div className="member-selection"><div className="row"><span className="member-avatar" aria-hidden="true">{selected.username.slice(0,1).toUpperCase()}</span><strong className="record-name">{selected.username}</strong><button type="button" className="secondary icon-action" aria-label="Отменить выбор" onClick={() => setSelected(null)}>×</button></div><div className="member-add-controls"><label>Роль<select value={role} onChange={event => setRole(event.target.value)}><option value="editor">Редактор</option><option value="viewer">Читатель</option></select></label><button type="button" disabled={busy} onClick={() => {onAdd({userId:selected.id,username:selected.username,role});setSelected(null);setSearch('');}}>Добавить</button></div><small>{role === 'editor' ? 'Может редактировать задачу.' : 'Может только просматривать задачу.'}</small></div>}
   </div>;
@@ -1443,7 +1455,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute,
           <TaskLinkDisclosure task={task} allTasks={allTasks}>
             <div className="row task-card-heading">
               <h2 className="task-name">{task.name}</h2>{adminArea&&<small className="task-owner">Владелец: {task.owner?.username||'—'}</small>}
-              {task.memberCount > 1 && <span className="member-count" title={'Владелец: ' + (task.owner?.username || '—')}><span aria-hidden="true">♙</span> {task.memberCount} <span className="member-count-label">уч.</span></span>}
+
               {task.memberCount > 1 && roleLabels[role] && <span className="task-role">{roleLabels[role]}</span>}
             </div>
           </TaskLinkDisclosure>
@@ -1456,6 +1468,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute,
             </p>}
           </div>
 
+          {task.memberCount>1&&<MembersDisclosure task={task} revision={dataRevision}/>}
           {task.tags.length > 0 && <div className="row task-card-tags">{task.tags.map(tag => <span className="tag" key={tag.id}>{tag.name}</span>)}</div>}
           <TaskDescription taskId={task.id} revision={dataRevision}>
             {(user.role === 'ADMIN' || role !== 'viewer') && <><button type="button" className="secondary link-action" disabled={busy || checkingPermission !== null}

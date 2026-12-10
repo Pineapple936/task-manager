@@ -601,3 +601,19 @@ button.task-controls-toggle { display:flex; align-items:center; gap:10px; width:
 .admin-user-filter {max-width:380px;margin-bottom:8px;}
 .task-owner {color:#72596a;font-size:.83rem;overflow-wrap:anywhere;}
 .tag-owner-name {color:#72596a;font-size:.75rem;}
+
+/* Состав участников: по запросу, без лишних загрузок списка. */
+button.member-count {min-height:29px;font-size:.8rem;padding:3px 8px;gap:5px;border-color:#e4c8d8;border-radius:20px;}
+.member-count svg {width:17px;height:17px;flex:none;}
+.members-disclosure {display:grid;gap:6px;justify-items:start;}
+.members-disclosure-body {width:min(100%,420px);border:1px solid #efdfeb;border-radius:10px;padding:7px;background:#fffafd;display:grid;gap:4px;max-height:150px;overflow:auto;}
+.member-view-row {display:flex;align-items:center;gap:8px;min-height:38px;}
+.member-view-row strong {flex:1;min-width:0;font-size:.87rem;overflow-wrap:anywhere;}
+.member-view-row small {color:#72596a;font-size:.8rem;}
+.member-form-list {display:grid;gap:5px;max-height:170px;overflow:auto;overscroll-behavior:contain;}
+.member-form-list:empty {display:none;}
+.task-form-dialog .member-edit-row {flex-wrap:nowrap;padding:6px;gap:6px;}
+.task-form-dialog .member-edit-row strong {flex:1 1 0;min-width:0;font-size:.87rem;}
+.task-form-dialog .member-edit-row select {width:auto;flex:0 1 125px;min-height:34px;padding:4px 6px;font-size:.83rem;}
+.task-form-dialog button.icon-action,button.icon-action {min-height:32px;padding:0;}
+@media(max-width:400px){.task-form-dialog .member-edit-row{flex-wrap:wrap;}.task-form-dialog .member-edit-row strong{flex:1 1 95px;}}
