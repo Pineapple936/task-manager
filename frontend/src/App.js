@@ -851,6 +851,9 @@ function TagManager({ onChanged, user }) {
   const [items, setItems] = useState(null);
   const [name, setName] = useState('');
   const [editing, setEditing] = useState(null);
+  const [tagOpen, setTagOpen] = useState(false);
+  const tagDialog=useRef(null);
+  useEffect(()=>{if(!tagOpen)return;const el=tagDialog.current;el.showModal();return()=>el.close();},[tagOpen]);
   const [remove, setRemove] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -864,12 +867,12 @@ function TagManager({ onChanged, user }) {
   async function submit(event) {
     event.preventDefault(); if (!name.trim() || busy) return;
     setBusy(true); setError('');
-    try { await api(editing ? '/tags/' + editing.id : '/tags', editing ? 'PATCH' : 'POST', { name: name.trim() }); setEditing(null); setName(''); await refreshAfterTagChange('Тег сохранён.'); }
+    try { await api(editing ? '/tags/' + editing.id : '/tags', editing ? 'PATCH' : 'POST', { name: name.trim() }); setEditing(null); setName(''); setTagOpen(false); await refreshAfterTagChange('Тег сохранён.'); }
     catch (err) { setError(err.message); } finally { setBusy(false); }
   }
-  return <section className="panel stack"><h1>Теги</h1><p>Создавайте свои теги. Переименовывать и удалять можно только принадлежащие вам теги.</p>
-    <form className="row" onSubmit={submit}><label>{editing ? 'Новое название' : 'Название тега'}<input value={name} onChange={e => setName(e.target.value)} maxLength={50} required /></label><button disabled={busy}>{editing ? 'Сохранить' : 'Создать'}</button>{editing && <button type="button" className="secondary" onClick={() => {setEditing(null);setName('');}}>Отмена</button>}</form>
-    {error && <div className="row"><p role="alert">{error}</p><button type="button" className="secondary" disabled={busy} onClick={() => {setError(''); refreshAfterTagChange('Повторная загрузка.');}}>Обновить данные</button></div>}{items === null ? (error ? null : <p role="status">Загрузка…</p>) : items.length ? <ul className="record-list">{items.map(item => <li className="row" key={item.id}><span className="tag record-name">{item.name}</span>{isSystemTag(item) ? <SystemTagLabel tag={item}/> : !canManageTag(item,user) ? <small title="Этот тег принадлежит другому пользователю">Чужой · только просмотр</small> : <><button className="secondary" disabled={busy} onClick={() => {setEditing(item);setName(item.name);}}>Изменить</button><button className="danger-action" disabled={busy} onClick={() => setRemove(item)}>Удалить</button></>}</li>)}</ul> : <p>Тегов пока нет.</p>}
+  return <section className="panel stack"><div className="row heading"><h1>Теги</h1><button type="button" disabled={busy} onClick={()=>{setEditing(null);setName('');setError('');setTagOpen(true);}}>+ Создать тег</button></div>
+    {tagOpen&&<dialog ref={tagDialog} className="panel link-dialog" aria-labelledby="tag-dialog-title" onCancel={e=>{e.preventDefault();if(!busy)setTagOpen(false);}}><form className="stack" onSubmit={submit}><h2 id="tag-dialog-title">{editing?'Изменить тег':'Новый тег'}</h2><label>Название тега<input autoFocus value={name} onChange={e=>setName(e.target.value)} maxLength={50} required disabled={busy}/></label>{error&&<p role="alert">{error}</p>}<div className="row"><button disabled={busy||!name.trim()}>{busy?'Сохраняю…':'Сохранить'}</button><button type="button" className="secondary" disabled={busy} onClick={()=>{setTagOpen(false);setError('');}}>Отмена</button></div></form></dialog>}
+    {!tagOpen && error && <div className="row"><p role="alert">{error}</p><button type="button" className="secondary" disabled={busy} onClick={() => {setError(''); refreshAfterTagChange('Повторная загрузка.');}}>Обновить данные</button></div>}{items === null ? (error ? null : <p role="status">Загрузка…</p>) : items.length ? <ul className="record-list">{items.map(item => <li className="row" key={item.id}><span className="tag-list-name"><span className="tag">{item.name}</span></span>{isSystemTag(item) ? <SystemTagLabel tag={item}/> : !canManageTag(item,user) ? <small title="Этот тег принадлежит другому пользователю">Чужой · только просмотр</small> : <><button className="secondary" disabled={busy} onClick={() => {setEditing(item);setName(item.name);setError('');setTagOpen(true);}}>Изменить</button><button className="danger-action" disabled={busy} onClick={() => setRemove(item)}>Удалить</button></>}</li>)}</ul> : <p>Тегов пока нет.</p>}
     {remove && <ConfirmDialog title="Удаление тега" message={'Удалить тег «' + remove.name + '» из справочника?'} onClose={() => setRemove(null)} onConfirm={async () => { await api('/tags/' + remove.id, 'DELETE'); setError(''); await refreshAfterTagChange('Тег удалён.'); }} />}
   </section>;
 }
