@@ -60,6 +60,7 @@ Table tasks {
   }
 
   checks {
+    `char_length(description) <= 5000` [name: 'chk_tasks_description_length']
     `priority BETWEEN 0 AND 10` [name: 'chk_tasks_priority_range']
     `estimated_duration_minutes IS NULL OR estimated_duration_minutes > 0` [name: 'chk_tasks_estimated_duration_positive']
   }
@@ -79,9 +80,18 @@ Table task_members {
 
 Table tags {
   id bigint [pk, increment]
-  name varchar(50) [not null, unique]
+  name varchar(50) [not null]
+  owner_user_id bigint [note: 'NULL — общий тег; иначе личный тег пользователя']
 
-  Note: 'Общий список тегов: Работа, Учёба, Личное, Важное'
+  Note: '''
+    Общие теги доступны всем; личные принадлежат конкретному пользователю.
+    Начальные общие теги: Работа, Учёба, Личное, Важное.
+    Имена сравниваются без учёта регистра и пробелов по краям: LOWER(BTRIM(name)).
+    Уникальность обеспечивают частичные индексы PostgreSQL:
+    uq_tags_shared_name: UNIQUE (LOWER(BTRIM(name))) WHERE owner_user_id IS NULL.
+    uq_tags_owner_name: UNIQUE (owner_user_id, LOWER(BTRIM(name))) WHERE owner_user_id IS NOT NULL.
+    Одинаковые имена допустимы у разных владельцев, а также у общего и личного тегов.
+  '''
 }
 
 Table task_tags {
@@ -119,6 +129,9 @@ Ref fk_task_members_task:
 
 Ref fk_task_members_user:
   task_members.user_id > users.id [delete: restrict]
+
+Ref fk_tags_owner_user:
+  tags.owner_user_id > users.id [delete: cascade]
 
 Ref fk_task_tags_task:
   task_tags.task_id > tasks.id [delete: cascade]
