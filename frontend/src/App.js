@@ -408,7 +408,6 @@ function TaskForm({ task, onSave, onCancel, tags = [], directory, user, allTasks
   const [error, setError] = useState('');
 
   const canManageMembers = !task || user.role === 'ADMIN' || (task.members || []).some(member => member.userId === user.id && member.role === 'owner');
-  const memberDirectory = directory;
   const [newMembers, setNewMembers] = useState([]);
   const [memberChanges, setMemberChanges] = useState({});
   const [ownerId, setOwnerId] = useState(user.id);
@@ -494,17 +493,16 @@ function TaskForm({ task, onSave, onCancel, tags = [], directory, user, allTasks
       </div>
       <div className="duration-field"><span className="duration-label">Длительность <small>необязательно</small></span><div className="duration-inputs"><label>Часы<input name="durationHours" type="number" min="0" max="35791394" step="1" placeholder="0" defaultValue={task?.estimatedDurationMinutes ? Math.floor(task.estimatedDurationMinutes / 60) : ''}/></label><label>Минуты<input name="durationMinutes" type="number" min="0" max="59" step="1" placeholder="0" defaultValue={task?.estimatedDurationMinutes ? task.estimatedDurationMinutes % 60 : ''}/></label></div></div>
       <FormSection title="Совместное выполнение" count={(task?.members || []).filter(member => member.role !== 'owner' && memberChanges[member.userId] !== null).length + newMembers.filter(member => !adminCreate || member.userId !== ownerId).length}>
-        <p>Добавьте участников, которые смогут работать над задачей или просматривать её.</p>
+        {!task && <div className="member-edit-row"><strong>{adminCreate ? (directory || []).find(item=>item.id===ownerId)?.username || user.username : user.username}</strong><span className="task-role">Владелец</span></div>}
         {canManageMembers ? <>
         {(task?.members || []).map(member => {
           const role = Object.prototype.hasOwnProperty.call(memberChanges, member.userId) ? memberChanges[member.userId] : member.role;
           return <div className="member-edit-row" key={member.userId}><strong>{member.username}</strong>
-            {member.role === 'owner' ? <span className="task-role">Владелец</span> : role === null ? <><small>Доступ будет удалён</small><button type="button" className="secondary" onClick={() => setMemberChanges(changes => {const next = {...changes}; delete next[member.userId]; return next;})}>Восстановить</button></> : <><select aria-label={'Роль ' + member.username} value={role} onChange={event => {const value=event.target.value;setMemberChanges(changes => {const next={...changes};if(value===member.role)delete next[member.userId];else next[member.userId]=value;return next;});}}><option value="editor">Редактор</option><option value="viewer">Читатель</option></select><button type="button" className="secondary" onClick={() => setMemberChanges(changes => ({...changes,[member.userId]:null}))}>Убрать доступ</button></>}
+            {member.role === 'owner' ? <span className="task-role">Владелец</span> : role === null ? <><small>Доступ будет удалён</small><button type="button" className="secondary" onClick={() => setMemberChanges(changes => {const next = {...changes}; delete next[member.userId]; return next;})}>Восстановить</button></> : <><select aria-label={'Роль ' + member.username} value={role} onChange={event => {const value=event.target.value;setMemberChanges(changes => {const next={...changes};if(value===member.role)delete next[member.userId];else next[member.userId]=value;return next;});}}><option value="editor">Редактор</option><option value="viewer">Читатель</option></select><button type="button" className="secondary icon-action" title="Убрать доступ" aria-label={'Убрать доступ у ' + member.username} onClick={() => setMemberChanges(changes => ({...changes,[member.userId]:null}))}>×</button></>}
           </div>;
         })}
-        {newMembers.map(member => <div className="row" key={member.userId}><span className="record-name">{member.username || 'Участник по ID'} · {roleLabels[member.role]}</span><button type="button" className="secondary" onClick={() => setNewMembers(items => items.filter(item => item.userId !== member.userId))}>Убрать</button></div>)}
-        <h3>Добавить участника</h3>
-        <MemberPicker users={memberDirectory} allowManualId={user.role !== 'ADMIN'} selectedIds={[...(!task ? [adminCreate ? ownerId : user.id] : []), ...(task?.members || []).map(member => member.userId), ...newMembers.map(member => member.userId)]} busy={busy} onAdd={member => setNewMembers(items => [...items, member])} />
+        {newMembers.map(member => <div className="row" key={member.userId}><span className="member-avatar" aria-hidden="true">{member.username.slice(0,1).toUpperCase()}</span><span className="record-name">{member.username}</span><select aria-label={'Роль '+member.username} value={member.role} onChange={event=>setNewMembers(items=>items.map(item=>item.userId===member.userId?{...item,role:event.target.value}:item))}><option value="editor">Редактор</option><option value="viewer">Читатель</option></select><button type="button" className="secondary icon-action" aria-label={'Убрать '+member.username} onClick={() => setNewMembers(items => items.filter(item => item.userId !== member.userId))}>×</button></div>)}
+        <MemberPicker selectedIds={[...(!task ? [adminCreate ? ownerId : user.id] : []), ...(task?.members || []).map(member => member.userId), ...newMembers.map(member => member.userId)]} busy={busy} onAdd={member => setNewMembers(items => [...items, member])} />
         </> : <><p>Управлять участниками может только владелец задачи (или администратор).</p>
           {(task?.members || []).map(member => <div className="row" key={member.userId}><span className="record-name">{member.username}</span><span className="task-role">{roleLabels[member.role]}</span></div>)}</>}
       </FormSection>
@@ -539,22 +537,34 @@ function TaskForm({ task, onSave, onCancel, tags = [], directory, user, allTasks
   </dialog>;
 }
 
-function MemberPicker({ users, selectedIds = [], onAdd, busy, allowManualId = false }) {
+function MemberPicker({ selectedIds = [], onAdd, busy }) {
   const [search, setSearch] = useState('');
-  const [selected, setSelected] = useState('');
+  const [results, setResults] = useState([]);
+  const [selected, setSelected] = useState(null);
   const [role, setRole] = useState('editor');
-  const [manual, setManual] = useState(false);
-  const manualMode = allowManualId && manual;
-  const choices = (users || []).filter(item => !selectedIds.includes(item.id) && item.username.toLocaleLowerCase('ru').includes(search.trim().toLocaleLowerCase('ru')));
-  const valid = Number.isSafeInteger(Number(selected)) && Number(selected) >= 1 && !selectedIds.includes(Number(selected)) && (manualMode || choices.some(item => item.id === Number(selected)));
-  return <div className="stack">
-    {manualMode ? <label>ID участника (временный способ)<input type="number" min="1" max={Number.MAX_SAFE_INTEGER} step="1" value={selected} onChange={event => setSelected(event.target.value)} /></label> : <>
-      <label>Имя или логин участника<input type="search" value={search} onChange={event => {setSearch(event.target.value);setSelected('');}} placeholder="Введите имя пользователя" /></label>
-      <label>Выбрать пользователя<select value={selected} onChange={event => setSelected(event.target.value)}><option value="">{users === null ? 'Загрузка справочника…' : choices.length ? 'Выберите пользователя' : 'Совпадений нет'}</option>{choices.map(item => <option value={item.id} key={item.id}>{item.username}</option>)}</select></label>
-    </>}
-    {allowManualId && <><small>По имени доступны участники уже доступных вам задач. Сервер пока не предоставляет поиск всех пользователей для обычной роли.</small><button type="button" className="secondary" disabled={busy} onClick={() => {setManual(value => !value);setSelected('');setSearch('');}}>{manualMode ? 'Вернуться к поиску по имени' : 'Нет в списке? Добавить по ID'}</button></>}
-    <label>Роль<select value={role} onChange={event => setRole(event.target.value)}><option value="editor">Редактор</option><option value="viewer">Читатель</option></select></label>
-    <button type="button" disabled={busy || !valid} onClick={() => {onAdd({userId:Number(selected),role,username:choices.find(item=>item.id===Number(selected))?.username});setSelected('');setSearch('');}}>Добавить участника</button>
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [retry, setRetry] = useState(0);
+  const query = search.trim();
+  useEffect(() => {
+    const controller = new AbortController();
+    setResults([]); setError(''); setLoading(Boolean(query));
+    if (!query) return () => controller.abort();
+    const timer = setTimeout(async () => {
+      try { const list = await api('/users/search?' + new URLSearchParams({query}), 'GET', undefined, controller.signal); if (!controller.signal.aborted) setResults(list); }
+      catch (err) { if (!controller.signal.aborted) setError(err.message); }
+      finally { if (!controller.signal.aborted) setLoading(false); }
+    }, 250);
+    return () => {clearTimeout(timer);controller.abort();};
+  }, [query,retry]);
+  const choices = results.filter(item => !selectedIds.includes(item.id));
+  const valid = selected && !selectedIds.includes(selected.id);
+  return <div className="member-picker stack">
+    <label className="member-search-label">Найти участника<input type="search" maxLength={50} autoComplete="off" value={search} onChange={event => {setSelected(null);setResults([]);setError('');setLoading(Boolean(event.target.value.trim()));setSearch(event.target.value);}} placeholder="Логин пользователя" aria-label="Поиск пользователя по логину"/></label>
+    {!selected && query && <div className="member-search-results" aria-live="polite">
+      {loading ? <small>Поиск…</small> : error ? <div className="stack"><small role="alert">{error}</small><button type="button" className="secondary" onClick={() => setRetry(n=>n+1)}>Повторить</button></div> : choices.length ? choices.map(item => <button key={item.id} type="button" className="secondary member-result" onClick={() => setSelected(item)}><span className="member-avatar" aria-hidden="true">{item.username.slice(0,1).toUpperCase()}</span><strong>{item.username}</strong><span aria-hidden="true">＋</span></button>) : <small>Нет доступных совпадений.</small>}
+    </div>}
+    {valid && <div className="member-selection"><div className="row"><span className="member-avatar" aria-hidden="true">{selected.username.slice(0,1).toUpperCase()}</span><strong className="record-name">{selected.username}</strong><button type="button" className="secondary icon-action" aria-label="Отменить выбор" onClick={() => setSelected(null)}>×</button></div><div className="member-add-controls"><label>Роль<select value={role} onChange={event => setRole(event.target.value)}><option value="editor">Редактор</option><option value="viewer">Читатель</option></select></label><button type="button" disabled={busy} onClick={() => {onAdd({userId:selected.id,username:selected.username,role});setSelected(null);setSearch('');}}>Добавить</button></div><small>{role === 'editor' ? 'Может редактировать задачу.' : 'Может только просматривать задачу.'}</small></div>}
   </div>;
 }
 
@@ -1400,7 +1410,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
           <ExecutionTime label="Поиск по названию (КМП)" value={timings.search} />
         </div>}
       </section>}
-      {editor && <TaskForm key={editor.task?.id || 'new'} task={editor.task} tags={assignableTags} directory={user.role === 'ADMIN' ? directory : [...new Map(allTasks.filter(item => item.owner).map(item => [item.owner.id,item.owner])).values()]} user={user} allTasks={allTasks} onSave={save} onCancel={() => setEditor(null)} />}
+      {editor && <TaskForm key={editor.task?.id || 'new'} task={editor.task} tags={assignableTags} directory={directory} user={user} allTasks={allTasks} onSave={save} onCancel={() => setEditor(null)} />}
       {listReady && !listLoading && listLoadError && <section className="panel stack"><p role="alert">Не удалось загрузить список задач: {listLoadError}</p><button type="button" className="secondary" onClick={() => load().catch(() => {})}>Повторить загрузку</button></section>}
       {listReady && !listLoading && !listLoadError && allTasks.length > 0 && !tasks.length && <p className="panel">По выбранным условиям задачи не найдены.</p>}
       <div className="task-results stack" aria-busy={listLoading}>

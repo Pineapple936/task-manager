@@ -542,3 +542,16 @@ button.task-controls-toggle { display:flex; align-items:center; gap:10px; width:
 .duration-chip {display:inline-flex; align-items:center; font-size:.86rem; color:#72596a; white-space:nowrap;}
 
 .member-count {display:inline-flex; align-items:center; gap:4px; color:#652143; font-size:.82rem; white-space:nowrap; background:#f7eaf1; border-radius:20px; padding:3px 8px;}
+
+/* Поиск участников */
+.member-picker {gap:8px;}
+.member-search-results {max-height:150px; overflow:auto; display:grid; gap:4px; scrollbar-gutter:stable;}
+.member-search-results small {padding:6px; color:#72596a;}
+.member-result {display:flex; align-items:center; gap:9px; text-align:left; min-height:40px; padding:5px 8px; width:100%;}
+.member-result strong {flex:1; overflow-wrap:anywhere;}
+.member-avatar {display:inline-flex; flex:none; width:30px; height:30px; align-items:center; justify-content:center; border-radius:50%; background:#f1dce9; color:#652143; font-weight:700; font-size:.9rem;}
+.member-selection {display:grid; gap:8px; border:1px solid #e7bfd4; padding:9px; border-radius:10px; background:#fff;}
+.member-add-controls {display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:end; gap:8px;}
+.member-edit-row {gap:8px; padding:6px 0;}
+.member-edit-row strong {overflow-wrap:anywhere;}
+.icon-action {min-width:32px; width:32px; height:32px; padding:0; display:inline-flex; justify-content:center; align-items:center; font-size:1.15rem; flex:none;}
