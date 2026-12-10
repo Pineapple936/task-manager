@@ -900,7 +900,14 @@ function TagManager({ onChanged }) {
   </section>;
 }
 
-function ImportTasks({ onImported, compact = false }) {
+function downloadImportExample(format, admin) {
+  const example = {...(admin ? {ownerUserId:1} : {}), name:'Подготовить отчёт', description:'Собрать результаты', priority:5, deadline:new Date(Date.now()+86400000).toISOString(), estimatedDurationMinutes:90};
+  const csv = Object.keys(example).join(',') + '\n' + Object.values(example).map(value => '"' + String(value).replaceAll('"','""') + '"').join(',') + '\n';
+  const url = URL.createObjectURL(new Blob([format === 'csv' ? csv : JSON.stringify([example],null,2)], {type:format === 'csv' ? 'text/csv;charset=utf-8' : 'application/json'}));
+  const link = document.createElement('a'); link.href=url; link.download='taskflow-example.'+format; link.click(); setTimeout(() => URL.revokeObjectURL(url),1000);
+}
+
+function ImportTasks({ onImported, compact = false, admin = false }) {
   const [file,setFile] = useState(null);
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState('');
@@ -916,12 +923,12 @@ function ImportTasks({ onImported, compact = false }) {
   }
   async function submit() {
     setBusy(true);setError('');
-    try {const data=new FormData();data.append('file',file);await api('/tasks/import','POST',data);setFile(null);try {await onImported();} catch(err){setError('Импорт выполнен, но обновить список не удалось: '+err.message);}}
+    try {const data=new FormData();data.append('file',file);await api(admin ? '/admin/tasks/import' : '/tasks/import','POST',data);setFile(null);try {await onImported();} catch(err){setError('Импорт выполнен, но обновить список не удалось: '+err.message);}}
     catch(err){setError(err.message);}finally{setBusy(false);}
   }
   return <div className={'import-control'+(compact?' compact':'')}><input ref={inputRef} type="file" accept=".csv,.json" onChange={select} hidden/><button type="button" className="secondary" disabled={busy} onClick={() => inputRef.current?.click()}>Загрузить CSV / JSON</button>
     {!file && error && <p role="alert">{error}</p>}
-    {file && <dialog ref={dialogRef} className="panel link-dialog" aria-labelledby="import-title" onCancel={e=>{e.preventDefault();if(!busy)setFile(null);}}><div className="stack"><h2 id="import-title">Импорт задач</h2><p>Файл: <strong>{file.name}</strong></p><p>CSV: name, description, priority, deadline. JSON: массив объектов с теми же полями. Даты — ISO 8601 с часовым поясом.</p>{error&&<p role="alert" className="import-error">{error}</p>}<div className="row"><button disabled={busy} onClick={submit}>{busy?'Загружаю…':'Импортировать'}</button><button className="secondary" disabled={busy} onClick={()=>setFile(null)}>Отмена</button></div></div></dialog>}
+    {file && <dialog ref={dialogRef} className="panel link-dialog" aria-labelledby="import-title" onCancel={e=>{e.preventDefault();if(!busy)setFile(null);}}><div className="stack"><h2 id="import-title">Импорт задач</h2><p>Файл: <strong>{file.name}</strong></p><details className="import-format"><summary>Формат файла</summary><p>CSV: {admin ? 'ownerUserId, ' : ''}name, description, priority, deadline, estimatedDurationMinutes. JSON: массив объектов с этими полями. Даты — ISO 8601 с часовым поясом, длительность — целое число минут или пустое значение.</p>{admin && <p>ownerUserId — ID владельца из раздела «Пользователи».</p>}</details><div className="row"><button type="button" className="secondary" onClick={() => downloadImportExample('csv',admin)}>Пример CSV</button><button type="button" className="secondary" onClick={() => downloadImportExample('json',admin)}>Пример JSON</button></div>{error&&<p role="alert" className="import-error">{error}</p>}<div className="row"><button disabled={busy} onClick={submit}>{busy?'Загружаю…':'Импортировать'}</button><button className="secondary" disabled={busy} onClick={()=>setFile(null)}>Отмена</button></div></div></dialog>}
   </div>;
 }
 
