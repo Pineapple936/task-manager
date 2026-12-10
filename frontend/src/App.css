@@ -856,8 +856,8 @@ button.text-action span {display:inline-block;margin-left:3px;font-size:.9em;}
 .admin-user-multi > summary span {margin-left:12px;color:#72596a;font-weight:400;font-size:.9rem;}
 .admin-user-picker {padding:0 12px 12px;display:grid;gap:7px;}
 .admin-user-picker input[type="search"] {min-height:38px;}
- .admin-user-options.choice-list.compact-choice-list {width:min(100%, 360px);max-width:100%;max-height:140px;overflow-x:hidden;overflow-y:auto;}
-.admin-user-options .check-option {box-sizing:border-box;cursor:pointer;background:#fffafd;}
+.admin-user-options.choice-list.compact-choice-list {width:100%;max-width:100%;max-height:calc(3 * 38px + 2 * 5px);overflow-x:hidden;overflow-y:auto;gap:5px;}
+.admin-user-options .check-option {box-sizing:border-box;cursor:pointer;background:#fff;flex:0 0 38px;height:38px;min-height:38px;padding:5px 10px;}
 .admin-user-options .check-option:has(input:checked) {background:#f7e6f0;border-color:#b66e98;}
 .admin-user-picker .task-total {margin-left:auto;}
 /* Легенда, как у полосы распределения языков на GitHub. */
@@ -929,3 +929,14 @@ button.search-tool-button.secondary.has-selection {background:#f7e6f0;border-col
 .import-examples {display:grid;gap:8px;min-width:0;text-align:left;}
 .import-examples .import-example-tabs {justify-content:flex-start;}
 .import-examples .import-example {text-align:left;}
+
+/* Compact full-width participant picker. */
+.admin-user-toolbar {display:flex;align-items:center;gap:8px;min-width:0;}
+.admin-user-toolbar input[type="search"] {flex:1;min-width:0;width:100%;}
+button.select-all-users.secondary {display:inline-flex;align-items:center;justify-content:center;gap:7px;flex:none;min-height:38px;padding:7px 12px;}
+button.select-all-users.secondary.selected {background:#f5e1ee;border-color:#ad7395;color:#652143;}
+.select-all-cross {font-size:1.2em;line-height:1;}
+.admin-user-multi > summary .task-total {margin-left:0;color:#652143;font-weight:600;}
+.admin-user-empty {padding:8px;color:#72596a;}
+.admin-tag-search input {width:100%;}
+@media(max-width:520px){.admin-user-toolbar {flex-wrap:wrap;}.admin-user-toolbar input[type="search"]{flex:1 1 100%;}}
