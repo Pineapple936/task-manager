@@ -1438,16 +1438,17 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute,
         return <article className="panel stack task-card" key={task.id}>
           <TaskLinkDisclosure task={task} allTasks={allTasks}>
             <div className="row task-card-heading">
-              <h2 className="task-name">{task.name}</h2>{adminArea&&<small className="task-owner">Владелец: {task.owner?.username||'—'}</small>}
+              <div className="task-title-deadline"><h2 className="task-name">{task.name}</h2><small className="task-deadline">{task.deadline ? 'Срок: ' + new Date(task.deadline).toLocaleString('ru-RU') : 'Без срока'}</small></div>{adminArea&&<small className="task-owner">Владелец: {task.owner?.username||'—'}</small>}
 
+              {task.memberCount>1&&<MembersDisclosure task={task} revision={dataRevision}/>}
               {task.memberCount > 1 && roleLabels[role] && <span className="task-role">{roleLabels[role]}</span>}
             </div>
           </TaskLinkDisclosure>
           <div className="row task-card-meta">
             <TaskStatusPicker task={task} onChange={changeTaskStatus} disabled={busy || statusChanging !== null || checkingPermission !== null} readOnly={user.role !== 'ADMIN' && role === 'viewer'}/>
             <span className="task-role">Приоритет {task.priority}</span><DurationLabel task={task}/>
-            <span>{task.deadline ? 'Срок: ' + new Date(task.deadline).toLocaleString('ru-RU') : 'Без срока'}</span>
-            {task.memberCount>1&&<MembersDisclosure task={task} revision={dataRevision}/>}
+
+
             {statusFeedback?.id === task.id && <p role={statusFeedback.error ? 'alert' : 'status'} className="status-feedback">
               {statusFeedback.message}
             </p>}
@@ -1463,7 +1464,7 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute,
               title={user.role !== 'ADMIN' && (role === 'viewer' || role === 'editor') ? 'Удалить задачу может только владелец' : undefined}
               onClick={() => runCardAction(task, 'delete')}>Удалить</button>
           </TaskDescription>
-          {user.role !== 'ADMIN' && (role === 'viewer' || role === 'editor') && <small className="task-action-hint">Удалить задачу может только её владелец.</small>}
+
           {checkingPermission === task.id && <p role="status">Проверяю права…</p>}
           {permissionFeedback?.id === task.id && <p role="alert">{permissionFeedback.message}</p>}
         </article>;

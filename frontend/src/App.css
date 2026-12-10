@@ -637,3 +637,11 @@ button:disabled {cursor:not-allowed;}
 
 .task-card-meta .members-disclosure {display:contents;}
 .task-card-meta .members-disclosure-body {flex:1 0 100%;max-width:100%;}
+
+/* Компактная шапка карточки */
+.task-title-deadline {display:flex;align-items:baseline;gap:6px 12px;flex:1 1 220px;min-width:0;flex-wrap:wrap;}
+.task-title-deadline .task-name {flex:0 1 auto;}
+.task-deadline {color:#72596a;font-size:.81rem;white-space:normal;}
+.task-card-heading .members-disclosure {display:contents;}
+.task-card-heading .members-disclosure-body {order:10;flex:1 0 100%;max-width:100%;}
+.task-card-heading .member-count {flex:none;}
