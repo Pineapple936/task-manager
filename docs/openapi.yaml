@@ -11,7 +11,8 @@ info:
     Неподдерживаемый тип содержимого запроса возвращает 415 (UNSUPPORTED_MEDIA_TYPE).
     Неожиданная ошибка сервера возвращает 500 (INTERNAL_ERROR) без внутренних подробностей.
     Эти ошибки используют схему ErrorResponse.
-    После удаления пользователя его прежние сессии теряют доступ при следующем запросе.
+    После удаления пользователя или изменения его роли прежние сессии теряют доступ
+    при следующем запросе; требуется повторный вход.
     Логины и названия задач и тегов нормализуются через String.strip() до проверки длины.
     Пароли, описания и поисковые подстроки не обрезаются. Нулевой символ U+0000
     запрещён в этих текстовых полях и поисковых запросах.
@@ -247,6 +248,44 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /admin/users/{userId}/role:
+    put:
+      summary: Изменить роль пользователя
+      description: |
+        Доступно только ADMIN. Меняет роль существующего пользователя на ADMIN или USER.
+        Поле role обязательно и не допускает null. Аккаунт и пароль не изменяются.
+        Администратор может изменить и собственную роль.
+        При смене роли прежние сессии пользователя завершаются при следующем запросе;
+        защищённая ручка вернёт 401, после чего необходимо войти заново.
+        Повторное назначение текущей роли также возвращает 204 и не завершает сессии.
+      operationId: updateAdminUserRole
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateUserRoleRequest'
+            example:
+              role: ADMIN
+      responses:
+        '204':
+          description: Роль пользователя сохранена
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Пользователь не найден (USER_NOT_FOUND)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
   /admin/users/{userId}:
     delete:
       summary: Удалить пользователя
@@ -1523,6 +1562,12 @@ components:
           pattern: '^(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])(?=.*[^A-Za-z0-9])[\x21-\x7E]+$'
           description: Те же требования, что при регистрации; пароль не нормализуется. Нарушение ограничений возвращает единый ответ 401 «Неверный логин или пароль»
           example: Example123!
+    UpdateUserRoleRequest:
+      type: object
+      required: [role]
+      properties:
+        role:
+          $ref: '#/components/schemas/UserRole'
     UserResponse:
       type: object
       required: [id, username, role]
@@ -1550,7 +1595,7 @@ components:
           example: egor
     UserRole:
       type: string
-      description: Системная роль пользователя, независимая от роли участника задачи
+      description: Роль пользователя в API (UserApiRole), независимая от роли участника задачи
       enum: [USER, ADMIN]
     TaskStatus:
       type: string

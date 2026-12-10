@@ -69,6 +69,20 @@ public class JooqUserRepository implements UserRepository {
     }
 
     @Override
+    public boolean updateRole(
+            Long userId,
+            UserRole role
+    ) {
+        return dsl.update(USERS)
+                .set(
+                        USERS.ROLE,
+                        com.team.task_manager.jooq.generated.enums.UserRole.valueOf(role.name())
+                )
+                .where(USERS.ID.eq(userId))
+                .execute() > 0;
+    }
+
+    @Override
     public void deleteById(
             Long userId
     ) {
