@@ -645,3 +645,6 @@ button:disabled {cursor:not-allowed;}
 .task-card-heading .members-disclosure {display:contents;}
 .task-card-heading .members-disclosure-body {order:10;flex:1 0 100%;max-width:100%;}
 .task-card-heading .member-count {flex:none;}
+
+button.help-icon.secondary {width:24px;height:24px;min-width:24px;min-height:24px;max-width:24px;flex:0 0 24px;padding:0;line-height:1;border-radius:50%;background:#f7eaf1;color:#652143;}
+.help-tip .fixed-help {display:block;position:fixed;right:auto;z-index:1000;max-height:160px;overflow:auto;white-space:normal;overflow-wrap:anywhere;pointer-events:none;}

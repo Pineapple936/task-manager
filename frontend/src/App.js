@@ -353,8 +353,19 @@ function Auth({ onLogin, register, onSwitch }) {
 }
 
 function HelpTip({ text }) {
-  const [open,setOpen] = useState(false);
-  return <span className="help-tip"><button type="button" className="help-icon" aria-label={text} aria-expanded={open} onClick={()=>setOpen(v=>!v)} onBlur={()=>setOpen(false)} onKeyDown={e=>{if(e.key==='Escape'){e.stopPropagation();setOpen(false);}}}>?</button><span className={'help-bubble'+(open?' is-open':'')} role="tooltip">{text}</span></span>;
+  const [position,setPosition] = useState(null);
+  function show(event) {
+    const rect=event.currentTarget.getBoundingClientRect();
+    const width=Math.min(300,window.innerWidth-24);
+    setPosition({left:Math.max(12,Math.min(rect.right-width,window.innerWidth-width-12)),top:rect.bottom+8,width});
+  }
+  useEffect(()=>{
+    if(!position)return;
+    const close=()=>setPosition(null);
+    window.addEventListener('resize',close); window.addEventListener('scroll',close,true);
+    return ()=>{window.removeEventListener('resize',close);window.removeEventListener('scroll',close,true);};
+  },[position]);
+  return <span className="help-tip"><button type="button" className="help-icon secondary" aria-label={text} aria-expanded={Boolean(position)} onMouseEnter={show} onFocus={e=>{if(e.currentTarget.matches(':focus-visible'))show(e);}} onMouseLeave={()=>setPosition(null)} onBlur={()=>setPosition(null)} onClick={show} onKeyDown={e=>{if(e.key==='Escape'){e.stopPropagation();setPosition(null);}}}>?</button>{position&&<span className="help-bubble fixed-help" style={{left:position.left,top:Math.max(8,Math.min(position.top,window.innerHeight-180)),width:position.width}} role="tooltip">{text}</span>}</span>;
 }
 
 function DependencyGroup({ title, help, choices, selected, otherSelected, onChange, ordered, onOrdered, canChoose }) {
