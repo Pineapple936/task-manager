@@ -359,7 +359,7 @@ public class TaskService {
             TopNAlgorithm algorithmType
     ) {
         UserDto user = userService.findById(currentUserId);
-        List<TaskDto> tasks = findAvailableTasks(user, userId);
+        List<TaskDto> tasks = findAvailableTasks(user, userId == null ? user.id() : userId);
         TopNAlgorithm algorithm = user.role() == UserRole.ADMIN
                 ? algorithmType
                 : algorithmSettingsService.find()

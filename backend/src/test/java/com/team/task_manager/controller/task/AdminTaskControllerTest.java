@@ -724,7 +724,7 @@ class AdminTaskControllerTest {
                 .andExpect(jsonPath("$.result[0].id").value(task.id()));
     }
 
-    // Проверяет Top N по всем задачам и по участнику, включая самого администратора
+    // Проверяет Top N по своим задачам и задачам выбранного участника
     @ParameterizedTest
     @ValueSource(strings = {"BST", "QUICK", "MERGE", "INSERTION"})
     void adminCanSelectTopNAlgorithmAndParticipant(
@@ -748,7 +748,7 @@ class AdminTaskControllerTest {
                 )
                 .andExpect(jsonPath("$.result.length()").value(2))
                 .andExpect(jsonPath("$.result[0].id").value(first.id()))
-                .andExpect(jsonPath("$.result[1].id").value(second.id()));
+                .andExpect(jsonPath("$.result[1].id").value(ownTask.id()));
 
         mvc.perform(
                 get("/admin/tasks/top-priority").session(adminSession)

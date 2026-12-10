@@ -63,7 +63,7 @@ class TaskPlanningTest {
         assertEquals(List.of(high, medium), result);
     }
 
-    // Проверяет запуск выбранной администратором сортировки для Top N
+    // Проверяет выбор алгоритма и выдачу только своих задач без userId
     @ParameterizedTest
     @EnumSource(
             value = TopNAlgorithm.class,
@@ -82,7 +82,7 @@ class TaskPlanningTest {
         );
         TaskDto low = task(1L, 1);
         TaskDto high = task(2L, 10);
-        when(repository.findAll()).thenReturn(List.of(low, high));
+        when(repository.findAllByUserId(10L)).thenReturn(List.of(low, high));
 
         var result = service.getTopNPriorityTasks(10L, null, 1, algorithm);
 
@@ -90,7 +90,8 @@ class TaskPlanningTest {
         assertNotNull(result.executionTimeMs());
         assertTrue(result.executionTimeMs() >= 0);
         verify(taskSorter).sort(anyList(), eq(SortAlgorithm.valueOf(algorithm.name())), any());
-        verify(repository, never()).findAllByUserId(any());
+        verify(repository).findAllByUserId(10L);
+        verify(repository, never()).findAll();
     }
 
     // Проверяет, что пользователь не может подменить область поиска и настроенный
