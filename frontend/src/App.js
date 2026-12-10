@@ -59,9 +59,19 @@ const workspacePaths = {
   stats: '/app/statistics',
   tags: '/app/tags',
 };
+const adminPaths = {admin:'/app/admin',adminUsers:'/app/admin/users',adminTasks:'/app/admin/tasks',adminTop:'/app/admin/top-priority',adminTags:'/app/admin/tags',adminStats:'/app/admin/statistics',adminAlgorithms:'/app/admin/algorithms'};
+const adminTitles = {admin:'Обзор',adminUsers:'Пользователи',adminTasks:'Все задачи',adminTop:'Высший приоритет',adminTags:'Все теги',adminStats:'Общая статистика',adminAlgorithms:'Алгоритмы'};
+function adminPageKey(path) {
+  return Object.keys(adminPaths).find(key=>adminPaths[key]===path) || (/^\/app\/admin\/tasks\/[1-9]\d*$/.test(path)?'adminTasks':null);
+}
+function AdminNavigation({ tab, onTabChange }) {
+  return <nav className="row admin-nav" aria-label="Администрирование"><button type="button" className="secondary" onClick={()=>onTabChange('tasks')}>← Мои задачи</button>{Object.entries(adminTitles).map(([key,title])=><button type="button" key={key} aria-pressed={tab===key} className={tab===key?'':'secondary'} onClick={()=>onTabChange(key)}>{title}</button>)}</nav>;
+}
 
-function resolvePage(path, signedIn) {
-  if (signedIn) {
+
+function resolvePage(path, user) {
+  if (user) {
+    if (adminPageKey(path)) return user.role === 'ADMIN' ? path : workspacePaths.tasks;
     return Object.values(workspacePaths).includes(path) || /^\/app\/tasks\/[1-9]\d*$/.test(path) ? path : workspacePaths.tasks;
   }
   return path === '/register' ? path : '/login';
@@ -1305,8 +1315,8 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
   const filterSharedTags = visibleTags.filter(tag => !assignableIds.has(tag.id));
   return <main className="workspace stack">
     <header className="row heading"><strong>Taskflow</strong><span>{user.username}</span><button className="secondary" onClick={onLogout}>Выйти</button></header>
-    {(allTasks.length > 0 || tab !== 'tasks') && <nav aria-label="Разделы" className="row">{Object.entries({ tasks: 'Задачи', plan: 'Рекомендуемый порядок', top: 'Высший приоритет', stats: 'Статистика', tags: 'Теги' }).map(([key, title]) =>
-      <button key={key} aria-pressed={tab === key} className={tab === key ? '' : 'secondary'} onClick={() => onTabChange(key)}>{title}</button>)}</nav>}
+    {(allTasks.length > 0 || tab !== 'tasks' || user.role === 'ADMIN') && <nav aria-label="Разделы" className="row">{Object.entries({ tasks: 'Задачи', plan: 'Рекомендуемый порядок', top: 'Высший приоритет', stats: 'Статистика', tags: 'Теги' }).map(([key, title]) =>
+      <button key={key} aria-pressed={tab === key} className={tab === key ? '' : 'secondary'} onClick={() => onTabChange(key)}>{title}</button>)}{user.role==='ADMIN' && <button className="secondary" onClick={()=>onTabChange('admin')}>Администрирование</button>}</nav>}
     {error && !details && <p role="alert">{error}</p>}
     {syncError && <section className="panel stack" role="alert"><p>{syncError}</p><div className="row"><button type="button" className="secondary" onClick={() => refreshAfterMutation('Повторная загрузка.')}>Обновить данные</button><button type="button" className="secondary" onClick={() => setSyncError('')}>Закрыть</button></div></section>}
     {saveNotice && <section className="panel stack" role="alert">
@@ -1456,6 +1466,10 @@ function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTaskRoute 
   </main>;
 }
 
+function AdminConsole({user,tab,onTabChange,onLogout}) {
+  return <main className="workspace stack admin-workspace"><header className="row heading"><strong>Taskflow</strong><span>{user.username} · Администратор</span><button className="secondary" onClick={onLogout}>Выйти</button></header><AdminNavigation tab={tab} onTabChange={onTabChange}/><section className="panel stack"><h1>{tab==='admin'?'Администрирование':adminTitles[tab]}</h1>{tab==='admin'?<div className="admin-dashboard">{[['adminUsers','Аккаунты и доступ'],['adminTasks','Задачи всей системы'],['adminTop','Сравнение алгоритмов Top N'],['adminTags','Теги и их владельцы'],['adminStats','Показатели системы'],['adminAlgorithms','Общие настройки алгоритмов']].map(([key,description])=><button type="button" className="secondary admin-tile" key={key} onClick={()=>onTabChange(key)}><strong>{adminTitles[key]}</strong><small>{description}</small><span aria-hidden="true">→</span></button>)}</div>:<p>Раздел будет подключён следующим коммитом.</p>}</section></main>;
+}
+
 export default function App() {
   const [user, setUser] = useState(null);
   const [ready, setReady] = useState(false);
@@ -1476,7 +1490,9 @@ export default function App() {
     return () => window.removeEventListener('popstate', readPath);
   }, []);
 
-  const page = resolvePage(pathname, Boolean(user));
+  const page = resolvePage(pathname, user);
+  const adminPage = user?.role==='ADMIN' ? adminPageKey(page) : null;
+  const changeTab = (key,id) => navigate(key==='adminTasks' && id ? adminPaths.adminTasks+'/'+id : adminPaths[key] || workspacePaths[key] || workspacePaths.tasks);
   useEffect(() => {
     if (ready && pathname !== page) navigate(page, true);
   }, [ready, pathname, page, navigate]);
@@ -1501,11 +1517,11 @@ export default function App() {
   if (!ready) return <p className="workspace">Проверяю вход…</p>;
   return <>{error && <div className="workspace"><p role="alert">{error}</p></div>}
     {user
-      ? <Workspace key={user.id} user={user} onLogout={logout}
+      ? adminPage ? <AdminConsole key={adminPage} user={user} tab={adminPage} onTabChange={changeTab} onLogout={logout}/> : <Workspace key={user.id} user={user} onLogout={logout}
           tab={Object.keys(workspacePaths).find(key => workspacePaths[key] === page) || 'tasks'}
           routeTaskId={page.match(/^\/app\/tasks\/([1-9]\d*)$/)?.[1]}
           onTaskRoute={id => navigate(id ? workspacePaths.tasks + '/' + id : workspacePaths.tasks)}
-          onTabChange={key => navigate(workspacePaths[key])} />
+          onTabChange={changeTab} />
       : <Auth register={page === '/register'}
           onSwitch={(register, replace) => navigate(register ? '/register' : '/login', replace)}
           onLogin={account => { setError(''); setUser(account); }} />}
