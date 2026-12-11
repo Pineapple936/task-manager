@@ -23,9 +23,9 @@ server {
     client_max_body_size 10m;
 
     location ^~ /api/ {
-        rewrite ^/api(/.*)$ $1 break;
         resolver 127.0.0.11 valid=10s ipv6=off;
         set $api_upstream ${API_UPSTREAM};
+        rewrite ^/api(/.*)$ $1 break;
         proxy_pass $api_upstream;
         proxy_set_header Host $http_host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
