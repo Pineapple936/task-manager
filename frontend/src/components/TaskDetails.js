@@ -47,13 +47,29 @@ export function TaskDescription({ taskId, revision = 0, base = '/tasks' }) {
   const text = current?.text?.trim() || '';
   const compact = text.replace(/\s+/gu, ' ');
   const chars = Array.from(compact);
-  const long = chars.length > 140 || text !== compact;
-  let preview = chars.slice(0, 140).join('');
-  if (chars.length > 140 && preview.lastIndexOf(' ') > 105) preview = preview.slice(0, preview.lastIndexOf(' '));
+  // Короткое превью остаётся слева; не обрываем слово, если рядом есть пробел.
+  const previewLimit = 44;
+  const long = chars.length > previewLimit || text !== compact;
+  let preview = chars.slice(0, previewLimit).join('');
+  if (chars.length > previewLimit && preview.lastIndexOf(' ') >= 30) {
+    preview = preview.slice(0, preview.lastIndexOf(' '));
+  }
+  // Последние символы превью и многоточие остаются вместе при переносе строки.
+  const previewChars = Array.from(preview);
+  const previewStart = long ? previewChars.slice(0, -4).join('') : preview;
+  const previewEnd = long ? previewChars.slice(-4).join('') : '';
+  // Стрелка находится над прокручиваемым текстом и всегда доступна.
+  const collapseButton = <button type="button" className="secondary description-more description-collapse" aria-expanded={true} aria-label="Свернуть описание" title="Свернуть описание" onClick={() => setOpen(false)}>
+    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 15 6-6 6 6"/></svg>
+  </button>;
   return <div ref={element} className="task-description-inline">
-    {!current ? <span className="description-loading" aria-hidden="true"> </span> : current.error ? <p className="description-error" role="status">Не удалось загрузить описание. <button type="button" className="secondary description-more" onClick={() => setAttempt(n => n + 1)}>Повторить</button></p> : text && <p className={'description-text' + (open ? ' is-expanded' : '')}>
-      {open ? text : preview}{long && <button type="button" className="secondary description-more" aria-expanded={open} aria-label={open ? 'Свернуть описание' : 'Показать полное описание'} title={open ? 'Свернуть описание' : 'Показать полное описание'} onClick={() => setOpen(value => !value)}>{open ? ' ↑' : '…'}</button>}
-    </p>}
+    {!current ? <span className="description-loading" aria-hidden="true"> </span> : current.error ? <p className="description-error" role="status">Не удалось загрузить описание. <button type="button" className="secondary description-more" onClick={() => setAttempt(n => n + 1)}>Повторить</button></p> : text && (open && long ?
+      <div className="description-expanded">
+        {collapseButton}
+        <p className="description-text is-expanded">{text}</p>
+      </div> : <p className="description-text description-preview">
+        {previewStart}{long && <span className="description-preview-end">{previewEnd}<button type="button" className="secondary description-more" aria-expanded={false} aria-label="Показать полное описание" title="Показать полное описание" onClick={() => setOpen(true)}>…</button></span>}
+      </p>)}
   </div>;
 }
 

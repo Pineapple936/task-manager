@@ -24,7 +24,13 @@ button.search-tool-button.secondary.has-selection {background:#f7e6f0;border-col
 .task-description-inline {min-width:0;width:100%;color:#72596a;}
 .task-description-inline:empty {display:none;}
 .task-description-inline .description-text,.task-description-inline .description-error {margin:0;font-size:.94rem;line-height:1.55;overflow-wrap:anywhere;}
-.task-description-inline .description-text.is-expanded {white-space:pre-wrap;}
+/* Полный текст ограничен по высоте; верхняя стрелка вне области прокрутки. */
+.task-description-inline .description-preview {max-width:100%;}
+.task-description-inline .description-preview-end {white-space:nowrap;display:inline-block;}
+.task-description-inline .description-expanded {display:grid;justify-items:start;gap:4px;min-width:0;width:100%;}
+.task-description-inline .description-text.is-expanded {white-space:pre-wrap;max-width:100%;width:100%;max-height:16rem;overflow-y:auto;overscroll-behavior:contain;padding-right:6px;}
+.task-description-inline button.description-collapse.description-more.secondary {display:inline-flex;align-items:center;justify-content:center;min-height:26px;min-width:28px;padding:2px 4px;}
+.task-description-inline .description-collapse svg {width:18px;height:18px;}
 .task-description-inline .description-loading {display:block;min-height:1.45em;}
 .task-description-inline button.description-more.secondary {display:inline;vertical-align:baseline;min-height:0;min-width:0;width:auto;height:auto;line-height:inherit;padding:0 3px;margin:0;border:0;border-radius:4px;background:transparent;color:#851f56;font:inherit;font-weight:700;cursor:pointer;white-space:nowrap;}
 .task-description-inline button.description-more.secondary:hover {background:#f7e6f0;text-decoration:underline;}

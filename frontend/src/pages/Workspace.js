@@ -7,7 +7,7 @@ import { TaskForm } from '../components/TaskForm';
 import { DurationLabel, TaskStatusPicker } from '../components/TaskStatus';
 import { AdminNavigation } from '../components/admin/AdminNavigation';
 import { AlgorithmComparison } from '../components/admin/AlgorithmComparison';
-import { ConfirmDialog, ExecutionTime } from '../components/common';
+import { BrandLogo, ConfirmDialog, ExecutionTime } from '../components/common';
 import { Insights } from './Insights';
 import { TagManager } from './TagManager';
 import { checkDependencyPermissions, planDependencyChanges, relativeEdges, relativeRemovals, writeDependencyChanges } from '../utils/dependencies';
@@ -419,7 +419,7 @@ export function Workspace({ user, onLogout, tab, onTabChange, routeTaskId, onTas
   const filterAssignableTags = visibleTags.filter(tag => assignableIds.has(tag.id));
   const filterSharedTags = visibleTags.filter(tag => !assignableIds.has(tag.id));
   return <main className="workspace stack">
-    <header className="row heading"><strong>Taskflow</strong><span>{user.username}{adminArea?' · Администратор':''}</span><button className="secondary" onClick={onLogout}>Выйти</button></header>
+    <header className="row heading"><strong className="pineapple-brand workspace-brand"><BrandLogo size={32}/><span>PineappleManager</span></strong><span>{user.username}{adminArea?' · Администратор':''}</span><button className="secondary" onClick={onLogout}>Выйти</button></header>
     {adminArea ? <AdminNavigation tab="adminTasks" onTabChange={onTabChange}/> : (allTasks.length > 0 || tab !== 'tasks' || user.role === 'ADMIN') && <nav aria-label="Разделы" className="row">{Object.entries({ tasks: 'Задачи', plan: 'Рекомендуемый порядок', top: 'Высший приоритет', stats: 'Статистика', tags: 'Теги' }).map(([key, title]) =>
       <button key={key} aria-pressed={tab === key} className={tab === key ? '' : 'secondary'} onClick={() => onTabChange(key)}>{title}</button>)}{user.role==='ADMIN' && <button className="secondary" onClick={()=>onTabChange('admin')}>Администрирование</button>}</nav>}
     {adminArea&&directoryError&&<div className="row"><p role="alert">{directoryError}</p><button type="button" className="secondary" onClick={()=>setDirectoryRevision(n=>n+1)}>Загрузить пользователей</button></div>}

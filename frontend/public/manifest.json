@@ -1,10 +1,10 @@
 {
-  "short_name": "Taskflow",
-  "name": "Taskflow — менеджер задач",
+  "short_name": "PineappleManager",
+  "name": "PineappleManager — менеджер задач",
   "icons": [
     {
-      "src": "taskflow-logo.webp",
-      "sizes": "2000x2000",
+      "src": "pineapple-logo.webp",
+      "sizes": "1254x1254",
       "type": "image/webp"
     }
   ],

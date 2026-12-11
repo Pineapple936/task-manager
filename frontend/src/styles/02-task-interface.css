@@ -72,13 +72,17 @@ button.quick-field {
   border-radius: 999px;
 }
 
-.taskflow-brand {
+.pineapple-brand {
   display: inline-flex;
   align-items: center;
   gap: 12px;
+  min-width: 0;
 }
+.auth .pineapple-brand { font-size: clamp(20px, 4vw, 32px); line-height: 1.15; }
+.pineapple-brand span { min-width: 0; overflow-wrap: anywhere; }
+.heading .workspace-brand { font-size: clamp(19px, 3vw, 24px); gap: 9px; }
 
-.taskflow-logo {
+.pineapple-logo {
   border-radius: 10px;
   object-fit: cover;
   flex-shrink: 0;
