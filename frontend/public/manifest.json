@@ -3,9 +3,9 @@
   "name": "PineappleManager — менеджер задач",
   "icons": [
     {
-      "src": "pineapple-logo.webp",
+      "src": "pineapple-logo-new.jpg",
       "sizes": "1254x1254",
-      "type": "image/webp"
+      "type": "image/jpeg"
     }
   ],
   "start_url": ".",

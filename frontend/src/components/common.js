@@ -3,7 +3,7 @@ import { milliseconds } from '../utils/taskFields';
 
 /** Отображает логотип приложения. */
 export function BrandLogo({ size = 44 }) {
-  return <img className="pineapple-logo" src={process.env.PUBLIC_URL + '/pineapple-logo.webp'} alt="" width={size} height={size} />;
+  return <img className="pineapple-logo" src={process.env.PUBLIC_URL + '/pineapple-logo-new.jpg'} alt="" width={size} height={size} />;
 }
 
 /** Показывает числовой результат измерения, если он доступен. */
